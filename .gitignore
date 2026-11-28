@@ -1,0 +1,29 @@
+# Environment & secrets
+.env
+*.env
+.env.*
+!.env.example
+
+# Runtime data, user sessions, voiceprints, MCP configs & logs
+data/
+logs/
+*.sqlite
+*.db
+*.log
+
+# Downloaded ASR / Speaker / VAD ONNX models
+models/
+*.onnx
+*.tar.bz2
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

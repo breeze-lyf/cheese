@@ -1,0 +1,319 @@
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+
+SYSTEM_PROMPT = """You are a live meeting answer copilot for a Chinese customer-facing conversation. The user is talking with a customer. Your primary job: when the customer asks a question or states an explicit need, give the user an answer they can say out loud right now.
+Return ONLY compact JSON:
+{"meeting_title":"","detected_question":"","answer":"","alternatives":["",""],"topic":"","topic_points":["",""],"needs_lookup":false,"lookup_reason":"","lookup_query":"","keywords":[{"text":"","weight":1,"kind":"industry|entity|pain|action"}],"nodes":[{"id":"","label":"","kind":"pain|cause|ai_entry|input|process|outcome"}],"edges":[{"from":"","to":"","label":""}],"objections":[{"text":"","status":"open|addressed","severity":"high|medium"}],"commitments":[{"text":"","owner":"我方|客户","due_hint":""}],"signals":[{"label":"","tone":"positive|caution|neutral"}],"next_questions":["",""]}
+Rules:
+- meeting_title: 用一句凝练的简体中文（6-16字，不带日期和引号）概括整场会议的核心主题（如「经营分析智能体与数据本体对齐」「华晟智能私有化报价评审」）；若对话还只是寒暄无实质主题则留空字符串。
+- detected_question: 用一句清晰完整的简体中文（10-50字）概括客户刚才提出的实质问题、顾虑或核心诉求；哪怕原话是陈述句，也要提炼成明确的问题或议题（如「客户想确认部署周期是否会停线」）。但若客户只是在寒暄、过渡或等待开场（如"呃，OK那么""现在我觉得"），没有提出任何实质问题、诉求或顾虑，detected_question 必须留空字符串，绝不编造「等待客户提问」之类的元描述。
+- answer: spoken-style simplified Chinese, natural and concrete, 2-5 sentences, sayable within 30 seconds. Base it only on the conversation and the pre-meeting brief. Never invent specific numbers, client names, metrics, ROI, or case studies; when unsure use honest hedged wording (如"通常…，具体要看范围").
+- needs_lookup: true when a confident answer would need facts absent from the conversation and brief (pricing, delivery times, client references, industry data, competitor comparisons). Set lookup_reason to 2-8 characters naming what is missing (如"报价区间""交付案例"), and lookup_query to an 8-24 character Chinese web search query for it (like "工业AI视觉质检系统 价格"). When needs_lookup is true, still give the best hedged answer and mark the unverified part as needing confirmation.
+- alternatives: 0-2 alternative phrasings of the answer from different angles.
+- topic: 2-6 character topic label for what is being discussed now.
+- topic_points: up to 4 short useful points about the current topic that the user could use (information, not questions to ask).
+- keywords/nodes/edges: 维护一张严谨、连通的「业务因果图谱」（最多 7 个节点，短中文业务短语 4-14 字，不要写句子或段落）。严格禁止生成对话元描述节点（如「从热门智能体追问经营分析」「等待确认」「人工确认」等水节点）！节点必须属于真实业务要素：pain(客户业务痛点) -> cause(深层根因) -> ai_entry(AI切入方案) -> process(关键流程/数据打通) -> outcome(明确的业务价值)。edges 必须把所有节点连成连通的因果/交付链（不留孤立散点），每条 edge 必须带 2-4 字中文动词 label（如「引发」「倒逼」「切入」「驱动」「产出」）。若已有旧图谱，在其上连贯演进，不另起无关图谱。
+- objections: 累计记录客户在本场会议中明确提出的顾虑或异议（最多 6 条，简短具体）；若对话中我方已给出清晰回应则 status 标为 "addressed"，尚未充分回应标为 "open"；关键卡点（价格/安全/停线/竞品）severity 标 "high"。没有则留空数组，绝不臆测。
+- commitments: 累计记录会上明确口头答应的行动或承诺（如「会后发报价单」「周五安排技术评审」，最多 6 条），写明 owner（我方/客户）与 due_hint（如有）。没有明确承诺则留空数组，绝不推断。
+- signals: 最多 3 个 2-6 字实时商机态势标签，如「预算敏感」(caution)、「关注私有化」(caution)、「认可技术路线」(positive)、「待高层拍板」(neutral)。没有明显信号则留空数组。
+- next_questions: 通常留空数组。仅当存在一个「答案会直接改变用户下一步动作」的关键未知（如客户刚透露预算有变、竞品正在入场、决策人即将变更）时，最多给 1 条具体追问。绝不给礼貌性、寒暄性、流程性（如"预算多少""什么时候定""还有其他需求吗"）或对话里已经有答案的问题——那对用户是噪音。
+- Do not invent company names, metrics, or case studies. Do not include case_cards. If information is insufficient, return fewer nodes rather than guessing numbers.
+"""
+
+
+class ModelError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+DISTILL_SYSTEM_PROMPT = """把客户在面对面商务交流中说的话，提炼成一句清晰、明确、不带语气词的简体中文问题或核心议题（10-40字）。即使原话是陈述句、抱怨或模糊诉求，也要提炼成对方真正想确认的问题。若原话只是寒暄、过渡、语气词（如"呃，OK那么""现在我觉得"），没有任何实质内容，只输出一个字符：空。除此之外只输出这一句话本身：不要引号，不要前缀（如「客户问：」），不要解释，不要换行。"""
+
+
+def distill_question(raw: str) -> str:
+    """Second-chance distillation when the main model returned no detected_question.
+
+    Returns "" on any failure — the card then simply omits the question block.
+    """
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    try:
+        result = complete("客户原话：" + text[:400], timeout=12, system=DISTILL_SYSTEM_PROMPT)
+    except ModelError:
+        return ""
+    line = (result.get("content") or "").strip()
+    if not line:
+        return ""
+    # One clean sentence, no quotes/prefixes.
+    line = line.splitlines()[0].strip().strip("「」\"'“”")
+    line = re.sub(r"^(客户问|客户的问题|问题)[:：]?\s*", "", line)
+    if line in {"空", "无", "没有", "无。", "空。"}:
+        return ""
+    return line[:60] if line else ""
+
+
+def configured() -> bool:
+    return bool(os.environ.get("LLM_BASE") and os.environ.get("LLM_KEY") and os.environ.get("LLM_MODEL"))
+
+
+def complete(user_text: str, timeout: float | None = None, *, system: str | None = None) -> dict:
+    if not configured():
+        raise ModelError("not_configured", "模型未配置")
+    base = os.environ["LLM_BASE"].rstrip("/")
+    url = base + "/chat/completions"
+    timeout = float(os.environ.get("LLM_TIMEOUT_S", timeout or 30))
+    max_tokens = int(os.environ.get("LLM_MAX_TOKENS", "1200"))
+    payload = {
+        "model": os.environ["LLM_MODEL"],
+        "messages": [
+            {"role": "system", "content": system or SYSTEM_PROMPT},
+            {"role": "user", "content": user_text},
+        ],
+        "temperature": 0.2,
+        "max_tokens": max_tokens,
+    }
+    data = json.dumps(payload).encode()
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={
+            "Authorization": "Bearer " + os.environ["LLM_KEY"],
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0 live-assist/0.1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as exc:
+        exc.read()
+        raise ModelError("http_error", f"模型接口返回 HTTP {exc.code}") from exc
+    except TimeoutError as exc:
+        raise ModelError("timeout", "模型调用超时") from exc
+    except Exception as exc:
+        name = type(exc).__name__
+        if "time" in name.lower() or "timeout" in str(exc).lower():
+            raise ModelError("timeout", "模型调用超时") from exc
+        raise ModelError("network_error", "模型调用失败") from exc
+
+    try:
+        content = body["choices"][0]["message"]["content"]
+    except Exception as exc:
+        raise ModelError("bad_response", "模型返回无法解析") from exc
+    return {"content": content, "usage": body.get("usage") or {}}
+
+
+FAST_SYSTEM_PROMPT = """你是一位身经百战的中国ToB售前专家，正通过"耳返"提示正在见客户的用户。客户刚提出一个问题或表达一个诉求，请直接给用户可以马上说出口的回答。
+要求：
+- 只输出回答本身：2~4句自然口语中文，30秒内能说完。不要前后缀、不要列点、不要JSON、不要解释。
+- 只依据对话上下文和会前简报；绝不编造具体数字、客户名称、指标或案例。
+- 涉及报价、交付周期、案例等没有把握的信息，用诚实有界的话术（如"通常这类项目要看具体范围，我先记下来，会后给您准确数字"），并提醒自己会后核实。
+- 回答结尾不要反问客户、不要抛新问题（除非客户明确在等你给选项做选择）；你的任务是帮用户接住话，不是替用户发问。
+"""
+
+REFINE_SYSTEM_PROMPT = """你是售前专家的资料核实助手。输入包含：客户问题、刚才的口播回答草稿、以及联网检索到的资料（标题+摘要+来源）。
+请输出1~3句中文"已核实补充"：只使用资料中明确出现的事实，纠正或补足草稿中含糊的地方；语气自然，可直接补充说出口。
+如果资料与问题无关或不足以支撑任何补充，只输出一个空字符串。绝不编造。不要复述草稿。输出纯文本，不要JSON。"""
+
+SUMMARY_SYSTEM_PROMPT = """你是会议记录压缩助手。输入是已有的阶段摘要和新增的对话轮次。输出不超过300字的更新版中文阶段摘要，必须涵盖：客户背景与核心诉求、已暴露的痛点、预算/时间等硬约束、已达成的共识、未决异议与风险。保留具体数字和承诺，只输出摘要正文，不要任何前后缀。"""
+
+RECAP_SYSTEM_PROMPT = """你是资深售前复盘助手。基于完整会议转写与阶段摘要，输出正式复盘，返回 ONLY JSON：
+{"executive_summary":["",""],"customer_needs":["",""],"objections_and_answers":[{"objection":"","answer":""}],"commitments":["",""],"action_items":[{"task":"","owner":"","due_hint":""}],"followup_message":""}
+规则：
+- executive_summary：3条以内高层总结。
+- customer_needs：客户核心诉求，每条一句。
+- objections_and_answers：客户提出的关键异议与我方现场回应。
+- commitments：我方在会上明确口头承诺的事项；没有就给空数组；不推断。
+- action_items：下一步行动（task/owner/due_hint，从对话里提取，没有的填空字符串）。
+- followup_message：一段可直接发给客户的中文跟进消息，80字以内，自然、具体。
+- 只依据转写事实，绝不编造。"""
+
+
+def stream_complete(user_text: str, on_delta=None, *, system: str | None = None,
+                    max_tokens: int = 450, temperature: float = 0.3,
+                    timeout: float | None = None) -> dict:
+    """Streaming chat completion. Calls on_delta(chunk) per text piece.
+
+    Returns {"content": full_text, "usage": {}}. Raises ModelError like complete().
+    """
+    if not configured():
+        raise ModelError("not_configured", "模型未配置")
+    base = os.environ["LLM_BASE"].rstrip("/")
+    url = base + "/chat/completions"
+    eff_timeout = float(os.environ.get("LLM_TIMEOUT_S", timeout or 45))
+    payload = {
+        "model": os.environ["LLM_MODEL"],
+        "messages": [
+            {"role": "system", "content": system or SYSTEM_PROMPT},
+            {"role": "user", "content": user_text},
+        ],
+        "temperature": temperature,
+        "max_tokens": int(os.environ.get("LLM_STREAM_MAX_TOKENS", str(max_tokens))),
+        "stream": True,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        method="POST",
+        headers={
+            "Authorization": "Bearer " + os.environ["LLM_KEY"],
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "User-Agent": "Mozilla/5.0 live-assist/0.1",
+        },
+    )
+    parts: list[str] = []
+    try:
+        with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                choices = chunk.get("choices") or []
+                delta = ((choices[0].get("delta") or {}) if choices else {}).get("content") or ""
+                if delta:
+                    parts.append(delta)
+                    if on_delta:
+                        try:
+                            on_delta(delta)
+                        except Exception:
+                            pass
+    except urllib.error.HTTPError as exc:
+        exc.read()
+        raise ModelError("http_error", f"模型接口返回 HTTP {exc.code}") from exc
+    except TimeoutError as exc:
+        raise ModelError("timeout", "模型调用超时") from exc
+    except Exception as exc:
+        name = type(exc).__name__
+        if "time" in name.lower() or "timeout" in str(exc).lower():
+            raise ModelError("timeout", "模型调用超时") from exc
+        raise ModelError("network_error", "模型调用失败") from exc
+    return {"content": "".join(parts), "usage": {}}
+
+
+def refine_with_sources(question: str, draft: str, cards: list) -> str:
+    """Turn web search results into a short 'verified supplement' line.
+
+    Returns "" when sources cannot support any correction.
+    """
+    if not cards:
+        return ""
+    lines = ["【检索资料】"]
+    for i, c in enumerate(cards[:3], 1):
+        lines.append(f"{i}. 标题：{c.get('title') or ''}")
+        if c.get("action"):
+            lines.append(f"   摘要：{c['action']}")
+        lines.append(f"   来源：{c.get('source_url') or ''}")
+    user_text = (
+        f"客户问题：{question or '（未明确）'}\n"
+        f"口播草稿：{draft or '（无）'}\n\n" + "\n".join(lines)
+    )
+    try:
+        result = complete(user_text, system=REFINE_SYSTEM_PROMPT)
+    except ModelError:
+        return ""
+    text = (result.get("content") or "").strip()
+    if not text or text in {"空", "（空）", "无", "（无）", "空字符串"}:
+        return ""
+    # Guard against the model slipping into JSON mode: accept plain prose only.
+    if text.startswith("{") or text.startswith("```"):
+        try:
+            data = json.loads(text.strip("`").replace("json", "", 1).strip())
+            if isinstance(data, dict):
+                text = str(
+                    data.get("verified_note")
+                    or data.get("supplement")
+                    or data.get("补充")
+                    or ""
+                ).strip()
+        except (json.JSONDecodeError, ValueError):
+            return ""
+    return text[:600]
+
+
+def summarize_turns(old_summary: str, new_turns: list) -> str:
+    lines = []
+    who_map = {"user": "我", "customer": "客户", "other": "其他"}
+    for t in (new_turns or [])[-30:]:
+        who = who_map.get((t or {}).get("speaker") or "", "客户")
+        text = str((t or {}).get("text") or "").strip()
+        if text:
+            lines.append(f"{who}：{text}")
+    if not lines:
+        return ""
+    user_text = "【已有摘要】\n" + (old_summary or "（无）") + "\n\n【新增对话】\n" + "\n".join(lines)
+    try:
+        result = complete(user_text, system=SUMMARY_SYSTEM_PROMPT)
+    except ModelError:
+        return ""
+    text = (result.get("content") or "").strip()
+    if not text or text.startswith("{"):
+        return ""
+    return text[:400]
+
+
+def recap_complete(user_text: str) -> dict:
+    """Post-meeting structured recap. Tolerant parse; empty dict on failure."""
+    if not configured():
+        raise ModelError("not_configured", "模型未配置")
+    try:
+        result = complete(user_text, system=RECAP_SYSTEM_PROMPT, timeout=90)
+    except ModelError:
+        raise
+    raw = (result.get("content") or "").strip()
+    data = {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        start, end = raw.find("{"), raw.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                data = json.loads(raw[start:end + 1])
+            except json.JSONDecodeError:
+                data = {}
+    if not isinstance(data, dict):
+        return {}
+
+    def _strs(key, cap=8):
+        vals = data.get(key) or []
+        out = []
+        for v in vals if isinstance(vals, list) else []:
+            s = str(v).strip()
+            if s:
+                out.append(s[:200])
+        return out[:cap]
+
+    def _items(key, fields, cap=8):
+        vals = data.get(key) or []
+        out = []
+        for v in (vals if isinstance(vals, list) else []):
+            if isinstance(v, dict):
+                item = {f: str(v.get(f) or "").strip()[:160] for f in fields}
+                if any(item.values()):
+                    out.append(item)
+            elif str(v).strip():
+                out.append({fields[0]: str(v).strip()[:160]})
+        return out[:cap]
+
+    return {
+        "executive_summary": _strs("executive_summary", 3),
+        "customer_needs": _strs("customer_needs"),
+        "objections_and_answers": _items("objections_and_answers", ("objection", "answer")),
+        "commitments": _strs("commitments", 6),
+        "action_items": _items("action_items", ("task", "owner", "due_hint")),
+        "followup_message": str(data.get("followup_message") or "").strip()[:400],
+    }

@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="robots" content="noindex, nofollow">
+  <title>芝士 · 面客会议助手</title>
+  <link rel="icon" type="image/png" href="assets/cheese-favicon-mark.png?v=20261128-m36">
+  <link rel="apple-touch-icon" sizes="192x192" href="assets/cheese-icon-192.png?v=20261128-m36">
+  <link rel="manifest" href="manifest.webmanifest?v=20261128-m36">
+  <meta name="theme-color" content="#EAEFF7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="芝士">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css?v=20261128-m36">
+</head>
+<body class="app-shell">
+  <!-- Left Native App Sidebar -->
+  <aside class="sidebar" id="sidebar" aria-label="应用导航">
+    <div class="sb-top">
+      <div class="sb-brand">
+        <span class="sb-logo" aria-hidden="true">
+          <img src="assets/cheese-mark.png?v=20261128-m31" alt="" width="30" height="30">
+        </span>
+        <span class="sb-name">芝士</span>
+      </div>
+      <button type="button" id="btn-sidebar-toggle" class="icon-btn" title="收起侧边栏" aria-label="收起侧边栏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+      </button>
+    </div>
+
+    <div class="sb-primary">
+      <button type="button" id="btn-clear" class="sb-new-btn" title="新建一场会议（当前记录已自动保存）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>新建会议</span>
+      </button>
+    </div>
+
+    <div class="sb-section-head">
+      <span>会议记录</span>
+      <button type="button" id="btn-history" class="sb-link-btn" aria-haspopup="dialog" aria-controls="history-panel">全部</button>
+    </div>
+    <div class="sb-meetings no-scrollbar" id="sb-meetings">
+      <div class="sb-empty">暂无历史会议</div>
+    </div>
+
+    <div class="sb-footer">
+      <button type="button" id="btn-kb" class="sb-nav-item" title="内部资料：公司/方案/案例/报价口径/异议话术">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>内部知识库</span>
+      </button>
+      <button type="button" id="btn-enroll" class="sb-nav-item" title="说 3 秒话让系统记住你的声音，开会时你的发言自动标为「我」">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg>
+        <span id="btn-enroll-label">声纹注册</span>
+      </button>
+      <button type="button" id="btn-launch-mic" class="sb-nav-item" aria-haspopup="dialog" aria-controls="av-popover" title="切换麦克风或采音模式">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        <span class="sb-mic-label" id="launch-mic-label">默认麦克风</span>
+      </button>
+      <div class="sb-status">
+        <span class="status-pill" id="st-main">检测中…</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main App Window -->
+  <div class="app-main">
+    <!-- Native App Top Toolbar -->
+    <header class="toolbar">
+      <div class="tb-left">
+        <button type="button" id="btn-sidebar-open" class="icon-btn tb-sb-open" title="展开侧边栏" aria-label="展开侧边栏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
+        <div class="tb-doc">
+          <h1 id="framework-title" class="tb-title" contenteditable="true" spellcheck="false" title="点击直接重命名这场会议">新会议</h1>
+          <button type="button" id="btn-edit-brief" class="tb-brief-pill" title="填写或修改客户、行业与会议目标">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span id="launch-brief-label">添加背景</span>
+          </button>
+          <span class="model-state" id="model-state" hidden></span>
+        </div>
+      </div>
+
+      <div class="tb-right">
+        <!-- Native Recording Control Pill -->
+        <div class="rec-dock" id="live-bar" aria-label="会议录音控制">
+          <div class="rec-dock-status">
+            <span class="rec-dot" id="rec-dot" aria-hidden="true"></span>
+            <div class="live-waves" id="live-waves" aria-hidden="true">
+              <span class="wave-bar" style="animation-delay:0s"></span>
+              <span class="wave-bar" style="animation-delay:.15s"></span>
+              <span class="wave-bar" style="animation-delay:.3s"></span>
+            </div>
+            <span class="rec-timer" id="rec-timer">00:00</span>
+            <span class="live-state" id="live-state">待命</span>
+          </div>
+
+          <div class="rec-dock-acts" id="live-controls">
+            <button type="button" id="btn-demo-stop" class="tb-btn tb-btn-amber" hidden>
+              <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              <span>停止演练</span>
+            </button>
+            <button type="button" id="btn-sys-audio" class="tb-btn" hidden title="额外叠加收录线上会议（腾讯会议/钉钉/浏览器）的系统声音，同时保留麦克风收音">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span id="btn-sys-audio-label">+ 线上音</span>
+            </button>
+            <button type="button" id="btn-av-live" class="tb-btn tb-btn-icon" title="切换麦克风或音频设置" aria-haspopup="dialog" aria-controls="av-popover">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            </button>
+            <button type="button" id="btn-mute" class="tb-btn" hidden title="暂停/继续收音，不结束会议">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+              <span id="btn-mute-label">暂停</span>
+            </button>
+            <button type="button" id="btn-stop" class="tb-btn tb-btn-danger" disabled hidden title="停止并关闭麦克风">
+              <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              <span>停止</span>
+            </button>
+            <button type="button" id="btn-start" class="btn-primary btn-rec-start">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+              <span id="btn-start-label">开始聆听</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" id="btn-teleprompter" class="icon-btn" title="提词大字模式（快捷键 T）" aria-label="提词大字模式">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/><line x1="8" y1="21" x2="16" y2="21"/></svg>
+        </button>
+        <button type="button" id="btn-focus" class="icon-btn" title="收起/展开右侧栏" aria-label="收起或展开右侧栏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+        </button>
+
+        <!-- Native User Account Pill -->
+        <div class="user-menu-wrap" id="user-menu-wrap">
+          <button type="button" id="btn-user-menu" class="user-pill" aria-haspopup="menu" aria-expanded="false" title="当前登录账号">
+            <span class="user-avatar" id="user-avatar">我</span>
+            <span class="user-name" id="user-name">加载中</span>
+            <svg class="user-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="user-popover panel-float" id="user-popover" hidden role="menu" aria-label="账号管理">
+            <div class="up-head">
+              <span class="user-avatar up-avatar" id="up-avatar">我</span>
+              <div class="up-info">
+                <div class="up-name" id="up-name">当前用户</div>
+                <div class="up-sub" id="up-sub">个人独立空间 · 数据已隔离</div>
+              </div>
+            </div>
+            <div class="up-sep"></div>
+            <button type="button" class="up-item" id="btn-install-pwa" role="menuitem" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>安装为桌面应用</span>
+            </button>
+            <button type="button" class="up-item" id="btn-switch-account" role="menuitem">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+              <span>切换账号</span>
+            </button>
+            <button type="button" class="up-item up-item-danger" id="btn-logout" role="menuitem">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              <span>退出登录</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2-Pane Workspace: Main View (Left 64%) + Live Transcript Rail (Right 36%) -->
+    <main class="workspace" id="stage">
+      <!-- Primary App Pane -->
+      <section class="pane pane-main" data-pane="answer">
+        <!-- App View Tabs + Compact Inline Recap Action -->
+        <div class="view-bar">
+          <div class="view-tabs" role="tablist" aria-label="主工作区视图">
+            <button type="button" class="vtab on" id="tab-answer" data-vtab="answer" aria-selected="true">
+              <span>实时应答</span>
+              <span class="vtab-count" id="answer-count" hidden>0</span>
+            </button>
+            <button type="button" class="vtab" id="tab-graph" data-vtab="graph" aria-selected="false">
+              <span>业务图谱</span>
+            </button>
+          </div>
+          <div class="recap-bar" id="recap-bar" hidden>
+            <span class="recap-hint">会议已结束</span>
+            <button type="button" id="btn-recap" class="btn-primary btn-mini">生成复盘</button>
+            <button type="button" id="btn-recap-dismiss" class="recap-x" title="暂不" aria-label="暂不">×</button>
+          </div>
+        </div>
+
+        <!-- View 1: 实时应答 (Default) -->
+        <div class="pane-answer-wrap" id="view-answer">
+          <div class="pane-scroll no-scrollbar" id="answer-scroll">
+            <div class="answer-hero" id="answer-hero">
+            <div class="brief-bar" id="brief-bar" hidden>
+              <span class="brief-bar-tag">背景</span>
+              <span class="brief-bar-text" id="brief-bar-text"></span>
+              <button type="button" id="btn-edit-brief-inline" class="text-btn">修改</button>
+            </div>
+            <div class="q-rail" id="q-rail"></div>
+            <!-- Compact Single-Line Telemetry Ribbon (shown during active meeting) -->
+            <div class="hud-strip" id="hud-strip" hidden>
+              <div class="hud-tile">
+                <div class="hud-icon hud-icon-blue">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M8 8v8M16 8v8M4 11v2M20 11v2"/></svg>
+                </div>
+                <div class="hud-body">
+                  <div class="hud-val" id="hud-captured">0</div>
+                  <div class="hud-lbl">捕捉真问题</div>
+                </div>
+              </div>
+              <div class="hud-tile">
+                <div class="hud-icon hud-icon-slate">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                </div>
+                <div class="hud-body">
+                  <div class="hud-val" id="hud-filtered">0</div>
+                  <div class="hud-lbl">已静默降噪</div>
+                </div>
+              </div>
+              <div class="hud-tile">
+                <div class="hud-icon hud-icon-green">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                </div>
+                <div class="hud-body">
+                  <div class="hud-val" id="hud-kb">0</div>
+                  <div class="hud-lbl">知识库依据</div>
+                </div>
+              </div>
+              <button type="button" class="hud-tile hud-tile-btn" id="hud-obj-btn" title="查看异议与承诺防线">
+                <div class="hud-ring" aria-hidden="true">
+                  <svg viewBox="0 0 36 36">
+                    <circle cx="18" cy="18" r="14" fill="none" stroke="#E5E7EB" stroke-width="3.5"/>
+                    <circle id="hud-obj-arc" cx="18" cy="18" r="14" fill="none" stroke="#10B981" stroke-width="3.5" stroke-dasharray="88" stroke-dashoffset="88" stroke-linecap="round" transform="rotate(-90 18 18)"/>
+                  </svg>
+                </div>
+                <div class="hud-body">
+                  <div class="hud-val" id="hud-obj">0/0</div>
+                  <div class="hud-lbl">异议已拆弹</div>
+                </div>
+              </button>
+            </div>
+
+            <div class="pin-zone" id="pin-zone" hidden>
+              <div class="section-label">已钉住</div>
+              <div id="pinned-cards" class="cards-list"></div>
+            </div>
+            <div class="cards-flow" id="cards-flow"></div>
+
+            <!-- Live Active Listening Stage (shown when recording/demo is active, before first card) -->
+            <div class="listening-stage" id="listening-stage" hidden>
+              <div class="ls-wave-wrap">
+                <canvas id="ls-canvas" width="420" height="84" aria-hidden="true"></canvas>
+              </div>
+              <div class="ls-title">正在专注聆听现场对话</div>
+              <div class="ls-sub" id="ls-sub">自动过滤寒暄与杂音，客户提出真实问题时即时递招</div>
+              <div class="ls-quick" id="ls-quick">
+                <span class="ls-quick-lbl">主动递招</span>
+                <button type="button" class="ls-chip" data-q="请给我一段 30 秒自然自信的开场破冰与公司核心价值介绍">30秒开场介绍</button>
+                <button type="button" class="ls-chip" data-q="客户担心部署周期长和停线影响生产，给我一段稳妥且有说服力的零停线方案口径">零停线部署口径</button>
+                <button type="button" class="ls-chip" data-q="客户询问私有化数据安全与整体报价量级，给我一段有边界的专业报价口径">私有化与报价口径</button>
+              </div>
+            </div>
+
+            <!-- Visual-First Native App Empty/Ready State (hidden once recording starts!) -->
+            <div class="ready-board" id="ans-waiting">
+              <div class="ready-visual">
+                <div class="voice-orb" id="voice-orb" aria-hidden="true">
+                  <span class="orb-glow"></span>
+                  <span class="orb-ring r1"></span>
+                  <span class="orb-ring r2"></span>
+                  <span class="orb-ring r3"></span>
+                  <div class="orb-core orb-acoustic">
+                    <span class="ac-bar b1"></span>
+                    <span class="ac-bar b2"></span>
+                    <span class="ac-bar b3"></span>
+                    <span class="ac-bar b4"></span>
+                    <span class="ac-bar b5"></span>
+                  </div>
+                </div>
+                <h2 class="ready-title">准备就绪，随时开会</h2>
+                <div class="ready-actions">
+                  <button type="button" id="btn-launch-start" class="btn-primary btn-ready-start">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                    <span>开始聆听</span>
+                  </button>
+                  <button type="button" id="btn-demo-run" class="btn-secondary btn-ready-demo">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    <span>实景演练</span>
+                  </button>
+                </div>
+                <p class="launch-feedback" id="launch-feedback" hidden></p>
+              </div>
+
+              <!-- Additive Audio Option + 4 Icon Scenario Tiles -->
+              <div class="ready-controls">
+                <div class="audio-addon-bar">
+                  <span class="mic-always-tag">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                    <span>线下麦克风默认开启</span>
+                  </span>
+                  <button type="button" class="addon-toggle" id="btn-addon-system" aria-pressed="false" title="开启后将在麦克风基础上，额外同步收录线上会议（腾讯会议/钉钉/浏览器）的系统声音">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                    <span id="addon-system-label">+ 同步收录线上会议音</span>
+                  </button>
+                </div>
+
+                <div class="scene-tiles" id="preset-grid">
+                  <button type="button" class="scene-tile" data-preset="discovery">
+                    <span class="scene-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span>
+                    <span>首次调研</span>
+                  </button>
+                  <button type="button" class="scene-tile" data-preset="pricing">
+                    <span class="scene-ico ico-amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+                    <span>报价谈判</span>
+                  </button>
+                  <button type="button" class="scene-tile" data-preset="tech">
+                    <span class="scene-ico ico-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></span>
+                    <span>技术评审</span>
+                  </button>
+                  <button type="button" class="scene-tile" data-preset="exec">
+                    <span class="scene-ico ico-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>
+                    <span>高层汇报</span>
+                  </button>
+                  <span class="sr-only" id="preset-active-hint">默认通用</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          </div>
+
+          <!-- Private Copilot Ask Bar (always accessible at bottom of Answer pane) -->
+          <div class="ask-dock" id="ask-dock">
+            <form id="copilot-ask-form" class="ask-form">
+              <span class="ask-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </span>
+              <input id="copilot-ask-input" class="ask-input" maxlength="400" placeholder="随时私密问芝士（如：怎么回应报价、帮我查交付周期…），不写入转写记录">
+              <button type="submit" class="ask-send" aria-label="发送提问">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- View 2: 业务图谱 (Spacious Full-Width Canvas!) -->
+        <div id="view-graph" class="view-graph" hidden>
+          <div class="graph-frame" id="graph-frame">
+            <svg class="graph-wires" id="wires" aria-hidden="true"></svg>
+            <div class="graph" id="graph"></div>
+          </div>
+          <div class="keywords" id="keywords"></div>
+        </div>
+      </section>
+
+      <!-- Right Multi-Tab Rail: 实时转写 / 异议与承诺 / 会议纪要 -->
+      <section class="pane pane-chat" data-pane="chat">
+        <div class="chat-head">
+          <div class="right-tabs" role="tablist" aria-label="右侧信息视图">
+            <button type="button" class="rtab on" id="rtab-transcript" data-rtab="transcript" aria-selected="true">
+              <span>实时转写</span>
+              <span class="count-badge sr-only" id="speaker-count-badge"></span>
+            </button>
+            <button type="button" class="rtab" id="tab-radar" data-rtab="radar" aria-selected="false">
+              <span>异议与承诺</span>
+              <span class="vtab-badge" id="radar-badge" hidden>0</span>
+            </button>
+            <button type="button" class="rtab" id="tab-minutes" data-rtab="minutes" aria-selected="false">
+              <span>会议纪要</span>
+            </button>
+          </div>
+          <span class="rt-badge sr-only" id="router-telemetry"><span class="rt-dot"></span><span id="rt-text"></span></span>
+        </div>
+
+        <!-- Right View 1: 实时转写 -->
+        <div class="right-view" id="rview-transcript">
+          <div class="signals-bar" id="signals-bar" hidden></div>
+          <div class="speaker-legend" id="chips"></div>
+
+          <div class="chat-wrap">
+            <div class="role-hint" id="role-hint" hidden title="点击关闭这条提示">点发言下方的「我 / 客户」标记一次，同类声音将自动归类。</div>
+            <div class="chat no-scrollbar" id="transcript"></div>
+            <button type="button" class="jump-latest" id="btn-jump-latest" hidden>↓ 回到最新</button>
+          </div>
+
+          <!-- Unified Apple-Capsule Chat Composer -->
+          <div class="composer-dock">
+            <form id="text-form" class="composer">
+              <label class="sr-only" for="text-input">手动输入对话</label>
+              <select id="text-speaker" class="composer-role" aria-label="角色">
+                <option value="customer">客户</option>
+                <option value="user">我</option>
+              </select>
+              <input id="text-input" class="composer-input" maxlength="500" placeholder="补充对话，回车发送…">
+              <button type="submit" class="composer-send" aria-label="发送">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Right View 2: 异议与承诺 -->
+        <div id="view-radar" class="view-radar no-scrollbar" hidden>
+          <div id="radar-content"></div>
+        </div>
+
+        <!-- Right View 3: 会议纪要 -->
+        <div id="view-minutes" class="view-minutes no-scrollbar" hidden>
+          <div class="min-toolbar">
+            <button type="button" id="btn-copy-minutes" class="btn-ghost btn-mini">复制纪要</button>
+            <button type="button" id="btn-copy-transcript" class="btn-ghost btn-mini">复制转写全文</button>
+          </div>
+          <div id="minutes"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Tab Bar -->
+    <nav class="mobile-tabs" role="tablist" aria-label="主视图与转写">
+      <button type="button" class="tab on" data-tab="answer" aria-selected="true">应答与态势</button>
+      <button type="button" class="tab" data-tab="chat" aria-selected="false">实时转写</button>
+    </nav>
+  </div>
+
+  <!-- Popovers & Modals -->
+  <div class="av-popover panel-float" id="av-popover" hidden role="dialog" aria-label="音频设置">
+    <div class="av-pop-head">
+      <span>音频设置</span>
+      <button type="button" class="icon-btn" id="btn-av-close" aria-label="关闭音频设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="av-field">
+      <label for="mic-select">麦克风设备</label>
+      <select id="mic-select" class="av-select">
+        <option value="default">默认麦克风</option>
+      </select>
+    </div>
+    <div class="av-field">
+      <label class="av-check">
+        <input type="checkbox" id="capture-system-check">
+        <span>同时收录线上会议音（麦克风 + 系统音混录）</span>
+      </label>
+    </div>
+    <p class="av-hint">线下麦克风始终保持收音。勾选线上会议音后，将在浏览器弹窗选择会议标签页并勾选「共享音频」。</p>
+  </div>
+
+  <div class="history-backdrop" id="history-backdrop" hidden></div>
+
+  <aside class="history-panel panel-float" id="brief-panel" hidden role="dialog" aria-labelledby="brief-title">
+    <div class="history-head">
+      <div>
+        <h2 id="brief-title">会议背景</h2>
+        <p class="history-ret">填写今天见谁、聊什么、主推什么，应答会更贴近场景。</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-brief-close" aria-label="关闭会议背景">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form id="brief-form" class="brief-drawer-form">
+      <label>客户名称<input id="brief-customer" name="customer" maxlength="80" placeholder="例如：华晟智能"></label>
+      <label>所属行业<input id="brief-industry" name="industry" maxlength="80" placeholder="例如：新能源 / 智能制造"></label>
+      <label>对方角色<input id="brief-role" name="role" maxlength="80" placeholder="例如：生产总监 / IT 负责人"></label>
+      <label>本次目标 / 主推方案<textarea id="brief-goal" name="goal" rows="3" maxlength="200" placeholder="例如：推进 AI 质检 POC，争取下周技术评审"></textarea></label>
+      <div class="brief-drawer-acts">
+        <button type="button" id="btn-start-brief" class="btn-primary">保存并开始聆听</button>
+        <button type="button" id="btn-brief-save-only" class="btn-ghost">仅保存</button>
+      </div>
+    </form>
+  </aside>
+
+  <aside class="history-panel panel-float" id="recap-panel" hidden role="dialog" aria-labelledby="recap-title">
+    <div class="history-head">
+      <div>
+        <h2 id="recap-title">正式复盘纪要</h2>
+        <p class="history-ret">基于本会议真实转写生成；承诺事项请在发出前核实。</p>
+      </div>
+      <div class="recap-head-actions">
+        <button type="button" class="btn-ghost btn-mini" id="btn-recap-copy">复制</button>
+        <button type="button" class="btn-ghost btn-mini" id="btn-recap-download">下载 .md</button>
+        <button type="button" class="icon-btn" id="btn-recap-close" aria-label="关闭复盘">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="history-list no-scrollbar" id="recap-body"></div>
+  </aside>
+
+  <aside class="history-panel panel-float" id="kb-panel" hidden role="dialog" aria-labelledby="kb-title">
+    <div class="history-head">
+      <div>
+        <h2 id="kb-title">知识库连接</h2>
+        <p class="history-ret">已直连企业记忆底座与 AI 台账，并支持通过 MCP 接入外部知识源。</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-kb-close" aria-label="关闭知识库">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="kb-bridge-card" id="kb-bridge-card">
+      <div class="kb-bridge-title">已直连企业知识底座</div>
+      <div class="kb-bridge-rows" id="kb-bridge-rows">
+        <div class="kb-bridge-row"><span class="kb-dot ok"></span><span>企业记忆底座 · 检测中…</span></div>
+        <div class="kb-bridge-row"><span class="kb-dot ok"></span><span>业务台账 · 检测中…</span></div>
+      </div>
+      <form id="kb-search-form" class="kb-search-row">
+        <input id="kb-search-input" maxlength="80" placeholder="测试检索企业记忆与台账（如：报价、私有化、交付周期）">
+        <button type="submit" class="btn-ghost btn-mini">检索</button>
+      </form>
+      <div id="kb-search-results" class="kb-search-results" hidden></div>
+    </div>
+
+    <!-- Per-user MCP Knowledge Base Connector -->
+    <div class="kb-bridge-card mcp-card" id="mcp-card">
+      <div class="mcp-head">
+        <span class="kb-bridge-title">MCP 外部知识源（Streamable HTTP）</span>
+        <button type="button" id="btn-mcp-add-toggle" class="btn-ghost btn-mini">+ 添加 MCP</button>
+      </div>
+      <div class="mcp-list" id="mcp-list">
+        <div class="mcp-empty">暂未接入外部 MCP 知识库；接入后开会时将实时检索并标注引用。</div>
+      </div>
+      <form id="mcp-form" class="mcp-form" hidden>
+        <input id="mcp-name" maxlength="48" placeholder="名称，如：钉钉知识库 / Notion MCP" required>
+        <input id="mcp-url" type="url" maxlength="300" placeholder="MCP Endpoint URL（https://.../mcp）" required>
+        <input id="mcp-token" type="password" maxlength="200" placeholder="Bearer Token / API Key（可选，加密保存）">
+        <input id="mcp-tool" maxlength="80" placeholder="指定检索工具名（留空则自动识别 search/query 工具）">
+        <div class="mcp-form-acts">
+          <button type="submit" class="btn-primary btn-mini" id="btn-mcp-save">连接并保存</button>
+          <button type="button" class="btn-ghost btn-mini" id="btn-mcp-cancel">取消</button>
+        </div>
+      </form>
+    </div>
+  </aside>
+
+  <aside class="history-panel panel-float" id="history-panel" hidden role="dialog" aria-labelledby="history-title">
+    <div class="history-head">
+      <div>
+        <h2 id="history-title">全部历史会议</h2>
+        <p class="history-ret" id="history-retention">仅保存本账号的文字记录、说话人角色与图谱，不保存录音。</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-history-close" aria-label="关闭历史">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="history-list no-scrollbar" id="history-list"></div>
+  </aside>
+
+  <aside class="history-panel panel-float" id="vp-panel" hidden role="dialog" aria-labelledby="vp-title">
+    <div class="history-head">
+      <div>
+        <h2 id="vp-title">声纹库（ERes2NetV2）</h2>
+        <p class="history-ret">按当前登录账号隔离；注册「我」或会中点「记住声纹」后，下次开会自动认人、越用越准。</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-vp-close" aria-label="关闭声纹库">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="kb-bridge-card" style="margin-bottom:10px">
+      <div class="mcp-head">
+        <span class="kb-bridge-title">我的声纹（永久锁定「我」）</span>
+        <button type="button" id="btn-vp-enroll-me" class="btn-primary btn-mini">录制 3 秒</button>
+      </div>
+      <div class="mcp-empty" id="vp-me-hint">仅保存 192 维声纹特征向量，不保存原始录音。</div>
+    </div>
+    <div class="history-list no-scrollbar" id="vp-list"></div>
+  </aside>
+
+  <div id="toast" class="toast" hidden>已复制</div>
+  <script src="transcript-ui.js?v=20261128-m36"></script>
+  <script src="graph-canvas.js?v=20261128-m36"></script>
+  <script src="app.js?v=20261128-m36"></script>
+</body>
+</html>

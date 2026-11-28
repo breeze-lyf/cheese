@@ -1,0 +1,27 @@
+{
+  "id": "/p/live-assist-next/",
+  "name": "芝士 · 面客会议助手",
+  "short_name": "芝士",
+  "description": "实时面客会议智能体：声纹识别、企业知识库秒级递招、因果图谱与复盘纪要",
+  "start_url": "/p/live-assist-next/",
+  "scope": "/p/live-assist-next/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#EAEFF7",
+  "theme_color": "#EAEFF7",
+  "icons": [
+    {
+      "src": "assets/cheese-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/cheese-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
