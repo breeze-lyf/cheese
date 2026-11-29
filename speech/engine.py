@@ -400,13 +400,15 @@ class StreamSession:
         if vec is None:
             return {"type": "speaker_save_fail", "message": "未找到该说话人的有效声纹（请等对方说完至少一句再记住）"}
         try:
+            pid = "vp_me" if (role == "me" and (name or "").strip() == "我") else None
             saved = voiceprints.upsert_profile(
                 self.owner,
                 name=name,
                 role=role,
                 embedding=vec,
                 model_tag=self._model_tag,
-                shared=shared,
+                profile_id=pid,
+                shared=shared if pid != "vp_me" else False,
             )
             self.reload_voiceprints()
             return {"type": "speaker_saved", "speaker_id": speaker_id, "profile": saved}

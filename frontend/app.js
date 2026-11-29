@@ -2107,22 +2107,66 @@ function closeVpPanel(){
   if (bd) bd.hidden = true;
 }
 
+let vpTagTargetSpk = "";
+let vpTagKind = "colleague";
+
+function initVpTagModal(){
+  const modal = $("vp-tag-modal");
+  const form = $("vp-tag-form");
+  const nameInp = $("vp-tag-name");
+  if (!modal || !form) return;
+  const close = () => { modal.hidden = true; vpTagTargetSpk = ""; };
+  if ($("btn-vptag-close")) $("btn-vptag-close").addEventListener("click", close);
+  if ($("btn-vptag-cancel")) $("btn-vptag-cancel").addEventListener("click", close);
+  modal.querySelectorAll(".vp-kind").forEach(btn => {
+    btn.addEventListener("click", () => {
+      vpTagKind = btn.dataset.kind || "colleague";
+      modal.querySelectorAll(".vp-kind").forEach(b => b.classList.toggle("on", b.dataset.kind === vpTagKind));
+      if (vpTagKind === "me" && nameInp) {
+        nameInp.value = "我";
+      } else if (nameInp && nameInp.value === "我") {
+        nameInp.value = "";
+        nameInp.focus();
+      }
+    });
+  });
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    if (!ws || ws.readyState !== 1) {
+      showToast("请在实时开会聆听过程中标注并记住声纹");
+      close();
+      return;
+    }
+    const name = (nameInp && nameInp.value || "").trim();
+    if (!name || !vpTagTargetSpk) return;
+    const role = (vpTagKind === "colleague" || vpTagKind === "me") ? "me" : "client";
+    const shared = vpTagKind === "colleague";
+    ws.send(JSON.stringify({
+      type: "save_speaker",
+      speaker_id: vpTagTargetSpk,
+      name,
+      role,
+      shared,
+    }));
+    close();
+  });
+}
+
 function rememberSpeaker(spkId){
   if (!ws || ws.readyState !== 1) {
     showToast("请在实时聆听过程中点「记住声纹」，以便提取当前声纹质心");
     return;
   }
-  const curRole = roles[spkId] === "me" ? "me" : "client";
-  const name = window.prompt("输入这位说话人的名字（如：李工 / 张总），记住后下次开会自动识别：", speakerNames[spkId] || "");
-  if (!name || !name.trim()) return;
-  const isColleague = window.confirm("这是「我方同事」吗？\n\n点「确定」= 记为我方同事（团队共享，不会把同事发言当客户提问）\n点「取消」= 记为客户联系人（仅你个人账号可见）");
-  ws.send(JSON.stringify({
-    type: "save_speaker",
-    speaker_id: spkId,
-    name: name.trim(),
-    role: isColleague ? "me" : curRole,
-    shared: isColleague,
-  }));
+  const modal = $("vp-tag-modal");
+  const nameInp = $("vp-tag-name");
+  if (!modal || !nameInp) return;
+  vpTagTargetSpk = spkId;
+  vpTagKind = roles[spkId] === "me" ? "colleague" : "client";
+  modal.querySelectorAll(".vp-kind").forEach(b => b.classList.toggle("on", b.dataset.kind === vpTagKind));
+  nameInp.value = speakerNames[spkId] || "";
+  modal.hidden = false;
+  nameInp.focus();
+  nameInp.select();
 }
 
 // Pre-meeting voiceprint: 3 seconds of my own voice locks "me" forever in
@@ -3222,6 +3266,7 @@ function bindControls(){
   initUserMenu();
   initMcpForm();
   initPwaInstall();
+  initVpTagModal();
   window.addEventListener("resize", onAction(() => {
     closeAvPopover();
     applyMobileTab();

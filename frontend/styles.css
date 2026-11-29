@@ -1480,6 +1480,25 @@ body.teleprompter .ac-a-rest-text { font-size: 17px !important; }
 .mcp-item-top { display: flex; align-items: center; gap: 7px; }
 .mcp-item-name { font-size: 12.5px; font-weight: 600; color: var(--text-1); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mcp-item-meta { font-size: 11px; color: var(--text-3); padding-left: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vp-modal {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 95;
+  width: min(380px, calc(100vw - 28px)); padding: 18px 20px; border-radius: 18px;
+  animation: popIn 0.18s var(--ease-spring);
+}
+.vp-tag-form { display: flex; flex-direction: column; gap: 11px; }
+.vp-tag-kinds { display: flex; gap: 6px; flex-wrap: wrap; }
+.vp-kind {
+  height: 28px; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px;
+  background: #FFFFFF; color: var(--text-2); font-size: 11.5px; font-weight: 600;
+  font-family: var(--font-sans); cursor: pointer;
+}
+.vp-kind.on { background: var(--blue-soft); border-color: var(--blue-line); color: var(--blue); }
+.vp-tag-form input {
+  height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: #FFFFFF; color: var(--text-1); font-size: 13.5px; font-family: var(--font-sans);
+}
+.vp-tag-form input:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.12); }
+.vp-tag-hint { font-size: 11.5px; color: var(--text-3); line-height: 1.5; }
 .mcp-form { display: flex; flex-direction: column; gap: 7px; padding-top: 4px; }
 .mcp-form input, .mcp-form textarea {
   padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px;
