@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="robots" content="noindex, nofollow">
   <title>芝士 · 面客会议助手</title>
-  <link rel="icon" type="image/png" href="assets/cheese-favicon-mark.png?v=20261128-m36">
-  <link rel="apple-touch-icon" sizes="192x192" href="assets/cheese-icon-192.png?v=20261128-m36">
-  <link rel="manifest" href="manifest.webmanifest?v=20261128-m36">
+  <link rel="icon" type="image/png" href="assets/cheese-favicon-mark.png?v=20261129-m41">
+  <link rel="apple-touch-icon" sizes="192x192" href="assets/cheese-icon-192.png?v=20261129-m41">
+  <link rel="manifest" href="manifest.webmanifest?v=20261129-m41">
   <meta name="theme-color" content="#EAEFF7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="芝士">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=20261128-m36">
+  <link rel="stylesheet" href="styles.css?v=20261129-m41">
 </head>
 <body class="app-shell">
   <!-- Left Native App Sidebar -->
@@ -20,7 +20,7 @@
     <div class="sb-top">
       <div class="sb-brand">
         <span class="sb-logo" aria-hidden="true">
-          <img src="assets/cheese-mark.png?v=20261128-m31" alt="" width="30" height="30">
+          <img src="assets/cheese-mark.png?v=20261129-m41" alt="" width="30" height="30">
         </span>
         <span class="sb-name">芝士</span>
       </div>
@@ -561,8 +561,33 @@
   </aside>
 
   <div id="toast" class="toast" hidden>已复制</div>
-  <script src="transcript-ui.js?v=20261128-m36"></script>
-  <script src="graph-canvas.js?v=20261128-m36"></script>
-  <script src="app.js?v=20261128-m36"></script>
+  <script src="transcript-ui.js?v=20261129-m41"></script>
+  <script src="graph-canvas.js?v=20261129-m41"></script>
+  <div class="vp-modal panel-float" id="vp-tag-modal" hidden role="dialog" aria-label="标注说话人并记住声纹">
+    <div class="av-pop-head">
+      <span>标注身份并记住声纹</span>
+      <button type="button" class="icon-btn" id="btn-vptag-close" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <form id="vp-tag-form" class="vp-tag-form">
+      <div class="vp-tag-kinds" id="vp-tag-kinds">
+        <button type="button" class="vp-kind on" data-kind="colleague">我方同事（团队共享）</button>
+        <button type="button" class="vp-kind" data-kind="client">客户（仅自己可见）</button>
+        <button type="button" class="vp-kind" data-kind="me">就是我</button>
+      </div>
+      <input id="vp-tag-name" maxlength="24" placeholder="输入姓名或称呼，如：张总 / 李工" autocomplete="off" required>
+      <div class="vp-tag-hint">保存后将提取当前会议多句声纹质心入库，下次开会自动识别并持续进化。</div>
+      <div class="mcp-form-acts">
+        <button type="submit" class="btn-primary btn-mini">记住此人声纹</button>
+        <button type="button" class="btn-ghost btn-mini" id="btn-vptag-cancel">取消</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast" hidden>已复制</div>
+  <script src="transcript-ui.js?v=20261129-m41"></script>
+  <script src="graph-canvas.js?v=20261129-m41"></script>
+  <script src="app.js?v=20261129-m41"></script>
 </body>
 </html>
