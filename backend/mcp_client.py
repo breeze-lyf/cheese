@@ -126,15 +126,19 @@ def _parse_rpc_body(raw: bytes, content_type: str) -> dict:
     return json.loads(text)
 
 
-def _rpc_post(url: str, payload: dict, *, auth_token: str = "", session_id: str = "", timeout: float = 3.0) -> tuple[dict, str]:
+def _rpc_post(url: str, payload: dict, *, auth_token: str = "", custom_headers: dict | None = None, session_id: str = "", timeout: float = 3.0) -> tuple[dict, str]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
         "User-Agent": "LiveAssist-MCP/1.0",
     }
+    if isinstance(custom_headers, dict):
+        for k, v in custom_headers.items():
+            if k and v:
+                headers[str(k)] = str(v)
     tok = (auth_token or "").strip()
-    if tok:
+    if tok and "Authorization" not in headers and "authorization" not in headers:
         headers["Authorization"] = tok if tok.lower().startswith(("bearer ", "basic ", "token ")) else f"Bearer {tok}"
     if session_id:
         headers["Mcp-Session-Id"] = session_id
@@ -146,7 +150,7 @@ def _rpc_post(url: str, payload: dict, *, auth_token: str = "", session_id: str 
         return _parse_rpc_body(raw, ct), new_sid
 
 
-def _handshake_and_list(url: str, auth_token: str = "", timeout: float = 4.0) -> tuple[str, list[dict]]:
+def _handshake_and_list(url: str, auth_token: str = "", custom_headers: dict | None = None, timeout: float = 4.0) -> tuple[str, list[dict]]:
     init_req = {
         "jsonrpc": "2.0",
         "id": 1,
@@ -157,14 +161,14 @@ def _handshake_and_list(url: str, auth_token: str = "", timeout: float = 4.0) ->
             "clientInfo": {"name": "live-assist", "version": "1.0"},
         },
     }
-    init_resp, sid = _rpc_post(url, init_req, auth_token=auth_token, timeout=timeout)
+    init_resp, sid = _rpc_post(url, init_req, auth_token=auth_token, custom_headers=custom_headers, timeout=timeout)
     if "error" in init_resp:
         err = init_resp["error"]
         raise RuntimeError(err.get("message") if isinstance(err, dict) else str(err))
 
     # Best-effort initialized notification
     try:
-        _rpc_post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, auth_token=auth_token, session_id=sid, timeout=1.5)
+        _rpc_post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, auth_token=auth_token, custom_headers=custom_headers, session_id=sid, timeout=1.5)
     except Exception:
         pass
 
@@ -172,6 +176,7 @@ def _handshake_and_list(url: str, auth_token: str = "", timeout: float = 4.0) ->
         url,
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
         auth_token=auth_token,
+        custom_headers=custom_headers,
         session_id=sid,
         timeout=timeout,
     )
@@ -243,12 +248,14 @@ def save_server(
     name: str,
     url: str,
     auth_token: str = "",
+    custom_headers: dict | None = None,
     tool_name: str = "",
     server_id: str | None = None,
     enabled: bool = True,
 ) -> dict:
     clean_url = _validate_url(url)
     clean_name = (name or "").strip()[:48] or (urlparse(clean_url).hostname or "MCP 知识源")
+    clean_headers = {str(k).strip()[:64]: str(v).strip()[:400] for k, v in (custom_headers or {}).items() if k and v} if isinstance(custom_headers, dict) else {}
     items = _load_raw(owner)
     existing = next((s for s in items if server_id and s.get("id") == server_id), None)
     if existing:
@@ -256,6 +263,8 @@ def save_server(
         existing["url"] = clean_url
         if auth_token:
             existing["auth_token"] = auth_token.strip()
+        if clean_headers:
+            existing["headers"] = clean_headers
         existing["tool_name"] = (tool_name or "").strip()[:80]
         existing["enabled"] = bool(enabled)
         existing["updated_at"] = int(time.time())
@@ -268,6 +277,7 @@ def save_server(
             "name": clean_name,
             "url": clean_url,
             "auth_token": (auth_token or "").strip(),
+            "headers": clean_headers,
             "tool_name": (tool_name or "").strip()[:80],
             "enabled": bool(enabled),
             "tools": [],
@@ -281,7 +291,7 @@ def save_server(
     # Attempt immediate lightweight discovery so user gets instant feedback
     t0 = time.time()
     try:
-        _, tools = _handshake_and_list(target["url"], target.get("auth_token", ""), timeout=4.0)
+        _, tools = _handshake_and_list(target["url"], target.get("auth_token", ""), custom_headers=target.get("headers"), timeout=4.0)
         target["tools"] = tools
         target["last_status"] = "ok"
         target["last_error"] = ""
@@ -303,7 +313,7 @@ def test_server(owner: str, server_id: str, sample_query: str = "") -> dict:
     t0 = time.time()
     sample_output = ""
     try:
-        sid, tools = _handshake_and_list(target["url"], target.get("auth_token", ""), timeout=4.5)
+        sid, tools = _handshake_and_list(target["url"], target.get("auth_token", ""), custom_headers=target.get("headers"), timeout=4.5)
         target["tools"] = tools
         if sample_query:
             tool = _pick_tool(target)
@@ -317,6 +327,7 @@ def test_server(owner: str, server_id: str, sample_query: str = "") -> dict:
                         "params": {"name": tool["name"], "arguments": _build_args(tool, sample_query)},
                     },
                     auth_token=target.get("auth_token", ""),
+                    custom_headers=target.get("headers"),
                     session_id=sid,
                     timeout=4.0,
                 )
@@ -360,7 +371,7 @@ def _query_one(server: dict, query: str, timeout: float = 2.5) -> dict | None:
     if not tool:
         return None
     try:
-        sid, _ = _handshake_and_list(server["url"], server.get("auth_token", ""), timeout=min(1.5, timeout))
+        sid, _ = _handshake_and_list(server["url"], server.get("auth_token", ""), custom_headers=server.get("headers"), timeout=min(1.5, timeout))
         call_resp, _ = _rpc_post(
             server["url"],
             {
@@ -370,6 +381,7 @@ def _query_one(server: dict, query: str, timeout: float = 2.5) -> dict | None:
                 "params": {"name": tool["name"], "arguments": _build_args(tool, query)},
             },
             auth_token=server.get("auth_token", ""),
+            custom_headers=server.get("headers"),
             session_id=sid,
             timeout=timeout,
         )
