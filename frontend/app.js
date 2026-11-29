@@ -1691,10 +1691,10 @@ function applySessionView(view, { fromHistory=false }={}){
   TranscriptUI.snapshotSegments(transcriptStore).forEach(r => {
     if (TranscriptUI.isKnownSpeaker(r.speaker)) speakersMeta.set(r.speaker, "");
   });
-  if (view.customer) $("brief-customer").value = view.customer;
-  if (view.industry) $("brief-industry").value = view.industry;
-  if (view.role) $("brief-role").value = view.role;
-  if (view.brief_goal != null) $("brief-goal").value = view.brief_goal;
+  $("brief-customer").value = view.customer || "";
+  $("brief-industry").value = view.industry || "";
+  $("brief-role").value = view.role || "";
+  if ($("brief-goal")) $("brief-goal").value = view.brief_goal || "";
   setBriefMode(false);
   render();
   if (fromHistory) {
@@ -2113,7 +2113,7 @@ function rememberSpeaker(spkId){
     return;
   }
   const curRole = roles[spkId] === "me" ? "me" : "client";
-  const name = window.prompt("输入这位说话人的名字（如：张总 / 李工），记住后下次开会自动识别：", speakerNames[spkId] || "");
+  const name = window.prompt("输入这位说话人的名字（如：李工 / 张总），记住后下次开会自动识别：", speakerNames[spkId] || "");
   if (!name || !name.trim()) return;
   const isColleague = window.confirm("这是「我方同事」吗？\n\n点「确定」= 记为我方同事（团队共享，不会把同事发言当客户提问）\n点「取消」= 记为客户联系人（仅你个人账号可见）");
   ws.send(JSON.stringify({
@@ -2128,25 +2128,33 @@ function rememberSpeaker(spkId){
 // Pre-meeting voiceprint: 3 seconds of my own voice locks "me" forever in
 // this meeting — my sentences land on the right without manual role picks.
 async function enrollMe(){
-  if (running){ showToast("会议中无需重复注册"); return; }
+  if (running){ showToast("会议中无需重复注册，可直接悬停气泡点「记住声纹」"); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    setLiveState("这个浏览器不支持麦克风，无法记住声音。", "err");
+    showToast("当前浏览器不支持麦克风");
     return;
   }
   const btn = $("btn-enroll");
   const lbl = $("btn-enroll-label");
+  const vpBtn = $("btn-vp-enroll-me");
+  const vpHint = $("vp-me-hint");
   if (btn) btn.disabled = true;
+  if (vpBtn) { vpBtn.disabled = true; vpBtn.textContent = "准备麦克风…"; }
+  if (vpHint) vpHint.textContent = "请允许麦克风权限，并用平时开会的音量自然说 3 秒话…";
   if (lbl) lbl.textContent = "正在听 3 秒…";
   setLiveState("请用平时开会的音量自然说 3 秒话…");
   const proto = location.protocol === "https:" ? "wss" : "ws";
   let ews = null, ectx = null, emedia = null, eworklet = null, emute = null, eleft = new Float32Array(0);
+  let cdTimer = 0, commitTimer = 0;
   const cleanup = async () => {
+    clearInterval(cdTimer);
+    clearTimeout(commitTimer);
     try { if (eworklet) eworklet.disconnect(); } catch {}
     try { if (emute) emute.disconnect(); } catch {}
     if (ectx){ try { await ectx.close(); } catch {} }
     if (emedia) emedia.getTracks().forEach(t => t.stop());
     if (ews){ try { ews.close(); } catch {} }
     if (btn) btn.disabled = false;
+    if (vpBtn) { vpBtn.disabled = false; vpBtn.textContent = "录制 3 秒"; }
   };
   try {
     const enrollMic = ($("mic-select") && $("mic-select").value) || savedMicId() || "";
@@ -2180,6 +2188,7 @@ async function enrollMe(){
       eleft = merged.subarray(off);
     };
     ectx = new AudioContext();
+    if (ectx.state === "suspended") { try { await ectx.resume(); } catch {} }
     emute = ectx.createGain();
     emute.gain.value = 0;
     await ectx.audioWorklet.addModule("pcm-worklet.js");
@@ -2188,13 +2197,32 @@ async function enrollMe(){
     ectx.createMediaStreamSource(emedia).connect(eworklet);
     eworklet.connect(emute);
     emute.connect(ectx.destination);
+
+    let leftSec = 3;
+    if (vpBtn) vpBtn.textContent = "正在听 3s…";
+    cdTimer = setInterval(() => {
+      leftSec -= 1;
+      if (leftSec > 0 && vpBtn) vpBtn.textContent = `正在听 ${leftSec}s…`;
+    }, 1000);
+    commitTimer = setTimeout(() => {
+      clearInterval(cdTimer);
+      if (vpBtn) vpBtn.textContent = "提取声纹中…";
+      if (ews && ews.readyState === WebSocket.OPEN) {
+        if (eleft.length > 0) {
+          ews.send(floatTo16(eleft).buffer);
+          eleft = new Float32Array(0);
+        }
+        ews.send(JSON.stringify({ type: "enroll_commit" }));
+      }
+    }, 3300);
+
     const result = await new Promise((resolve, reject) => {
       ews.onmessage = (ev) => {
         let data;
         try { data = JSON.parse(ev.data); } catch { return; }
         if (data.type === "enroll_ok" || data.type === "enroll_fail") resolve(data);
       };
-      setTimeout(() => reject(new Error("注册超时")), 15000);
+      setTimeout(() => reject(new Error("注册超时，请检查麦克风权限后重试")), 12000);
     });
     if (result.type === "enroll_ok"){
       roles["spk_me"] = "me";
@@ -2204,12 +2232,16 @@ async function enrollMe(){
       showToast("已永久记住你的声纹（ERes2NetV2），下次开会自动生效");
       setLiveState("已记住你的声音，开会时你的发言将自动标为「我」。", "ok");
     } else {
-      if (lbl) lbl.textContent = "记住我的声音";
-      setLiveState("未成功记住声音：" + (result.message || "请重试"), "warn");
+      const msg = result.message || "请靠近麦克风多说两句重试";
+      if (vpHint) vpHint.textContent = "未成功：" + msg;
+      showToast("声纹注册失败：" + msg);
+      setLiveState("未成功记住声音：" + msg, "warn");
     }
   } catch (err) {
-    if (lbl) lbl.textContent = "记住我的声音";
-    setLiveState("未成功记住声音：" + (err.message || "请重试"), "warn");
+    const msg = (err && err.message) || "请检查麦克风权限后重试";
+    if (vpHint) vpHint.textContent = "未成功：" + msg;
+    showToast("声纹注册失败：" + msg);
+    setLiveState("未成功记住声音：" + msg, "warn");
   } finally {
     await cleanup();
   }
@@ -2290,6 +2322,13 @@ async function clearSession(){
   roleHintDismissed = false;
   if (follow) { follow.state.follow = true; follow.state.unread = 0; follow.updateJump(); }
   sessionId = null;
+  activePreset = "";
+  document.querySelectorAll(".scene-tile").forEach(btn => btn.classList.remove("on"));
+  if ($("preset-active-hint")) $("preset-active-hint").textContent = "默认通用面客";
+  $("brief-customer").value = "";
+  $("brief-industry").value = "";
+  $("brief-role").value = "";
+  if ($("brief-goal")) $("brief-goal").value = "";
   askedQuestions = new Set();
   saveAsked();
   closeBriefPanel();
@@ -2553,13 +2592,67 @@ function initPwaInstall(){
   }
 }
 
+function parseMcpConnectionString(raw){
+  const text = (raw || "").trim();
+  if (!text) return null;
+  if (text.startsWith("{")) {
+    try {
+      const obj = JSON.parse(text);
+      let name = "", cfg = obj;
+      if (obj.mcpServers && typeof obj.mcpServers === "object") {
+        const keys = Object.keys(obj.mcpServers);
+        if (keys.length) {
+          name = keys[0];
+          cfg = obj.mcpServers[name] || {};
+        }
+      } else if (obj.servers && typeof obj.servers === "object") {
+        const keys = Object.keys(obj.servers);
+        if (keys.length) {
+          name = keys[0];
+          cfg = obj.servers[name] || {};
+        }
+      }
+      const url = String(cfg.url || cfg.serverUrl || cfg.endpoint || "").trim();
+      const headers = (cfg.headers && typeof cfg.headers === "object") ? cfg.headers : {};
+      let token = String(cfg.token || cfg.apiKey || cfg.auth_token || "").trim();
+      if (!token && (headers.Authorization || headers.authorization)) {
+        token = String(headers.Authorization || headers.authorization).trim();
+      }
+      if (url) {
+        return { name: String(cfg.name || name || "").trim(), url, token, headers, tool: String(cfg.tool_name || cfg.tool || "").trim() };
+      }
+    } catch {}
+  }
+  if (/^https?:\/\//i.test(text)) {
+    return { name: "", url: text.split(/\s+/)[0], token: "", headers: {}, tool: "" };
+  }
+  return null;
+}
+
 function initMcpForm(){
   const toggleBtn = $("btn-mcp-add-toggle");
   const form = $("mcp-form");
   const cancelBtn = $("btn-mcp-cancel");
+  const connInput = $("mcp-conn");
+  let parsedHeaders = null;
   if (!toggleBtn || !form) return;
-  toggleBtn.addEventListener("click", () => { form.hidden = !form.hidden; });
+  toggleBtn.addEventListener("click", () => {
+    form.hidden = !form.hidden;
+    if (!form.hidden && connInput) connInput.focus();
+  });
   if (cancelBtn) cancelBtn.addEventListener("click", () => { form.hidden = true; });
+  if (connInput) {
+    connInput.addEventListener("input", () => {
+      const parsed = parseMcpConnectionString(connInput.value);
+      if (!parsed) return;
+      if (parsed.name && !$("mcp-name").value.trim()) $("mcp-name").value = parsed.name;
+      if (parsed.url) $("mcp-url").value = parsed.url;
+      if (parsed.token) $("mcp-token").value = parsed.token;
+      if (parsed.tool) $("mcp-tool").value = parsed.tool;
+      parsedHeaders = (parsed.headers && Object.keys(parsed.headers).length) ? parsed.headers : null;
+      showToast("已自动解析 MCP 连接串");
+    });
+  }
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const saveBtn = $("btn-mcp-save");
@@ -2570,9 +2663,10 @@ function initMcpForm(){
     if (!url) return;
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "连接中…"; }
     try {
-      const res = await api("POST", "/mcp/servers", { name, url, auth_token, tool_name, enabled: true });
+      const res = await api("POST", "/mcp/servers", { name, url, auth_token, headers: parsedHeaders, tool_name, enabled: true });
       const srv = res && res.server;
       form.reset();
+      parsedHeaders = null;
       form.hidden = true;
       showToast(srv && srv.last_status === "ok"
         ? `已接入 ${srv.name}（发现 ${(srv.tools || []).length} 个工具）`
@@ -2596,9 +2690,9 @@ async function loadKbList(){
       const es = data.enterprise_sources;
       br.innerHTML =
         '<div class="kb-bridge-row"><span class="kb-dot ' + (es.memory_ok ? "ok" : "") + '"></span><span>企业记忆底座 · ' +
-        (es.memory_ok ? (Number(es.memory_count || 0).toLocaleString("zh-CN") + " 条治理记忆 / " + Number(es.memory_docs || 0).toLocaleString("zh-CN") + " 份文档") : "未配置") +
+        (es.memory_ok ? (Number(es.memory_count || 0).toLocaleString("zh-CN") + " 条治理记忆 / " + Number(es.memory_docs || 0).toLocaleString("zh-CN") + " 份文档") : "未连接") +
         "</span></div>" +
-        '<div class="kb-bridge-row"><span class="kb-dot ' + ((es.ledger_rows || es.packs) ? "ok" : "") + '"></span><span>业务台账 · ' +
+        '<div class="kb-bridge-row"><span class="kb-dot ' + ((es.ledger_rows || es.packs) ? "ok" : "") + '"></span><span>专家智能体 AI 台账 · ' +
         Number(es.ledger_rows || 0).toLocaleString("zh-CN") + " 条台账记录 / " + Number(es.packs || 0) + " 份客户记忆包</span></div>";
     }
     renderMcpList(data.mcp_servers || []);
@@ -2818,22 +2912,17 @@ function applyPreset(key){
   });
   const hint = $("preset-active-hint");
   if (same){
-    $("brief-customer").value = "";
-    $("brief-industry").value = "";
-    $("brief-role").value = "";
-    $("brief-goal").value = "";
+    if ($("brief-goal")) $("brief-goal").value = "";
     if (hint) hint.textContent = "默认通用面客";
     syncBriefBadge();
     showToast("已取消场景预设");
     return;
   }
-  $("brief-customer").value = p.customer;
-  $("brief-industry").value = p.industry;
-  $("brief-role").value = p.role;
-  $("brief-goal").value = p.goal;
+  // Only set the meeting goal for the chosen scenario; never inject fake company names!
+  if ($("brief-goal")) $("brief-goal").value = p.label + "：" + p.goal;
   if (hint) hint.textContent = "已选：" + p.label;
   syncBriefBadge();
-  showToast("已预填「" + p.label + "」背景");
+  showToast("已切换为「" + p.label + "」模式");
 }
 
 function stopLiveDemo(){
