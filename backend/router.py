@@ -178,8 +178,6 @@ def classify(speaker: str, text: str, *, force: bool = False) -> str:
         return IGNORE
     if _is_pure_filler(t) or t in _FILLERS or t.lower() in _FILLERS:
         return IGNORE
-    if speaker == "user":
-        return ARCHIVE_ONLY
     # 极短片段（< 4 个有效字符且无直接询价词）大概率是截断或寒暄，不盲目出卡
     plain = re.sub(r"[\s，,。.!！?？~～、]", "", t)
     if len(plain) < 4 and not any(w in t for w in _DIRECT_OBJECTION_WORDS):
@@ -187,7 +185,7 @@ def classify(speaker: str, text: str, *, force: bool = False) -> str:
     # 强异议/直接询价词无条件放行（避免遗漏委婉担心/报价诉求）
     if any(w in t for w in _DIRECT_OBJECTION_WORDS):
         return ANSWER_AND_UPDATE
-    # 优先走本地 Laya / Jev System 1 语义决策（~90ms），彻底干掉陈述句假阳性
+    # 优先走本地 Laya / Jev System 1 语义决策（~70ms），无论谁提出的真问题都放行，普通陈述自动归档
     s1 = _system1_classify(t)
     if s1 is not None:
         return s1
