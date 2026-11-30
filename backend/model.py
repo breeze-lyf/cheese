@@ -57,6 +57,52 @@ def distill_question(raw: str) -> str:
     return line[:60] if line else ""
 
 
+TITLE_SYSTEM_PROMPT = """根据以下会议对话片段，用一句凝练的简体中文（6-16字，不要引号、不要日期、不要标点结尾）概括这场会议的核心主题（例如：「全天候与因子策略交流」「私有化部署周期与报价评审」）。如果全是寒暄或无实质主题，只输出一个字：空。只输出标题本身。"""
+
+
+def summarize_title(dialogue: str) -> str:
+    """Fast periodic meeting title summarization using the fast model."""
+    text = (dialogue or "").strip()
+    if len(text) < 16 or not configured():
+        return ""
+    base = (os.environ.get("LLM_FAST_BASE") or os.environ["LLM_BASE"]).rstrip("/")
+    api_key = os.environ.get("LLM_FAST_KEY") or os.environ["LLM_KEY"]
+    model_name = os.environ.get("LLM_FAST_MODEL") or os.environ["LLM_MODEL"]
+    payload = {
+        "model": model_name,
+        "messages": [
+            {"role": "system", "content": TITLE_SYSTEM_PROMPT},
+            {"role": "user", "content": text[:1800]},
+        ],
+        "temperature": 0.2,
+        "max_tokens": 40,
+    }
+    req = urllib.request.Request(
+        base + "/chat/completions",
+        data=json.dumps(payload).encode(),
+        method="POST",
+        headers={
+            "Authorization": "Bearer " + api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0 live-assist/0.1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = json.loads(resp.read().decode("utf-8", "replace"))
+        line = (((body.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+    except Exception:
+        return ""
+    if not line:
+        return ""
+    line = line.splitlines()[0].strip().strip("「」\"'“”《》。，、；：")
+    line = re.sub(r"^(会议主题|标题|主题)[:：]?\s*", "", line).strip()
+    if not line or line in {"空", "无", "没有", "新会议", "未命名会议"} or len(line) < 3:
+        return ""
+    return line[:22]
+
+
 def configured() -> bool:
     return bool(os.environ.get("LLM_BASE") and os.environ.get("LLM_KEY") and os.environ.get("LLM_MODEL"))
 

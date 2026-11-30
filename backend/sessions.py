@@ -237,7 +237,7 @@ def set_payload(sid: str, payload: dict) -> dict | None:
         return session
 
 
-def apply_snapshot(sid: str, *, transcript=None, speaker_roles=None, title=None, asked_questions=None) -> dict | None:
+def apply_snapshot(sid: str, *, transcript=None, speaker_roles=None, title=None, title_manual=None, asked_questions=None) -> dict | None:
     with _lock:
         session = _sessions.get(sid)
         if not session:
@@ -253,14 +253,34 @@ def apply_snapshot(sid: str, *, transcript=None, speaker_roles=None, title=None,
                 if text and text not in cleaned:
                     cleaned.append(text)
             session["asked_questions"] = cleaned[-30:]
-        if title:
+        if title_manual is True and title:
             clean_t = str(title).strip()[:80]
-            session["title"] = clean_t
-            if clean_t and not _is_placeholder_title(clean_t):
+            if clean_t:
+                session["title"] = clean_t
                 session["title_manual"] = True
+        elif title and not session.get("title_manual") and _is_placeholder_title(session.get("title") or ""):
+            clean_t = str(title).strip()[:80]
+            if clean_t and not _is_placeholder_title(clean_t):
+                session["title"] = clean_t
         session["updated_at"] = time.time()
         _refresh_title(session)
         return session
+
+
+def set_auto_title(sid: str, title: str) -> str | None:
+    """Update meeting title from periodic LLM summarization unless user manually edited it."""
+    clean_t = _clean_title(title)
+    if not clean_t:
+        return None
+    with _lock:
+        session = _sessions.get(sid)
+        if not session or session.get("title_manual"):
+            return None
+        session["title"] = clean_t
+        session["auto_title_turns"] = len(session.get("transcript") or session.get("turns") or [])
+        session["auto_title_at"] = time.time()
+        session["updated_at"] = time.time()
+        return clean_t
 
 
 def stop(sid: str) -> dict | None:
@@ -313,6 +333,7 @@ def load_from_history(owner: str, sid: str) -> dict | None:
         "role": rec.get("role") or "",
         "demo_script_id": "",
         "title": rec.get("title") or "未命名会议",
+        "title_manual": bool(rec.get("title_manual")),
         "created_at": rec.get("created_at") or time.time(),
         "updated_at": rec.get("updated_at") or time.time(),
         "stopped": True,
@@ -340,6 +361,7 @@ def persist(session: dict) -> None:
     history.save(owner, {
         "id": session["id"],
         "title": session.get("title") or "",
+        "title_manual": bool(session.get("title_manual")),
         "industry": session.get("industry") or "",
         "customer": session.get("customer") or "",
         "role": session.get("role") or "",
@@ -365,6 +387,7 @@ def public_view(session: dict) -> dict:
     return {
         "id": session["id"],
         "title": session.get("title") or "未命名会议",
+        "title_manual": bool(session.get("title_manual")),
         "customer": session["customer"],
         "industry": session["industry"],
         "role": session["role"],

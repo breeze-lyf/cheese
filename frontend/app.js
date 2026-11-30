@@ -29,6 +29,7 @@ let transcriptStore = TranscriptUI.createStore();
 let livePayload = null;
 let sessionId = null;
 let sessionTitle = "";
+let sessionTitleManual = false;
 let sessionStarting = null;
 let modelInflight = false;
 let pendingTurns = [];
@@ -458,16 +459,25 @@ function scheduleSnapshot(){
   clearTimeout(snapshotTimer);
   snapshotTimer = setTimeout(pushSnapshot, 700);
 }
-async function pushSnapshot(){
+async function pushSnapshot({ manualTitle = false } = {}){
   if (!sessionId) return;
   const finals = TranscriptUI.snapshotSegments(transcriptStore);
+  const payload = {
+    speaker_roles: { ...roles },
+    transcript: finals,
+    asked_questions: [...askedQuestions],
+  };
+  if (manualTitle || sessionTitleManual) {
+    payload.title = sessionTitle;
+    payload.title_manual = true;
+  }
   try {
-    await api("POST", "/session/" + sessionId + "/snapshot", {
-      title: sessionTitle || ($("brief-industry").value || "").trim(),
-      speaker_roles: { ...roles },
-      transcript: finals,
-      asked_questions: [...askedQuestions],
-    });
+    const view = await api("POST", "/session/" + sessionId + "/snapshot", payload);
+    if (view && view.title && !sessionTitleManual && view.title !== sessionTitle) {
+      sessionTitle = view.title;
+      if ($("framework-title")) $("framework-title").textContent = meetingTitle();
+      loadRecentHistory();
+    }
   } catch (err) {
     setModelStatus("保存记录失败：" + (err.message || "失败"), "err");
   }
@@ -1133,9 +1143,10 @@ async function syncSessionWorkspaceQuietly(){
   try {
     const view = await api("GET", "/session/" + encodeURIComponent(sid));
     if (sessionId !== sid || !view) return;
-    if (view.title && view.title !== sessionTitle) {
+    if (view.title && !sessionTitleManual && view.title !== sessionTitle) {
       sessionTitle = view.title;
-      if ($("meeting-title")) $("meeting-title").textContent = meetingTitle();
+      if ($("framework-title")) $("framework-title").textContent = meetingTitle();
+      loadRecentHistory();
     }
     if (view.payload && typeof view.payload === "object") {
       const prevN = ((livePayload && livePayload.nodes) || []).length;
@@ -1812,6 +1823,7 @@ function resetToFreshWorkspace(){
   clearTimeout(graphSyncTimer);
   sessionId = null;
   sessionTitle = "";
+  sessionTitleManual = false;
   livePayload = null;
   answerCards = [];
   routingStats = { filtered: 0, archived: 0, answered: 0 };
@@ -1842,6 +1854,7 @@ function applySessionView(view, { fromHistory=false }={}){
     saveAsked();
   }
   sessionTitle = view.title || "";
+  sessionTitleManual = !!view.title_manual;
   livePayload = view.payload || null;
   answerCards = Array.isArray(view.answer_cards) ? view.answer_cards : [];
   routingStats = (view.routing_stats && typeof view.routing_stats === "object")
@@ -3500,9 +3513,12 @@ function bindControls(){
     });
     titleEl.addEventListener("blur", () => {
       const next = (titleEl.textContent || "").trim().slice(0, 60);
-      if (next && next !== "新会议"){
+      const prev = meetingTitle();
+      if (next && next !== "新会议" && next !== prev){
         sessionTitle = next;
-        scheduleSnapshot();
+        sessionTitleManual = true;
+        pushSnapshot({ manualTitle: true }).then(() => loadRecentHistory());
+        showToast("已手动修改标题（后续不再自动更改）");
       } else {
         titleEl.textContent = meetingTitle();
       }
