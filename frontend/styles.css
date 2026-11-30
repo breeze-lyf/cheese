@@ -1744,3 +1744,6 @@ body.listening .wave-bar.rms-live { animation: none !important; transition: heig
 .min-timeline-fold summary::-webkit-details-marker{display:none}
 .min-timeline-fold summary::after{content:"展开 ▾";font-size:11px;font-weight:500;color:var(--ink-3)}
 .min-timeline-fold[open] summary::after{content:"收起 ▴"}
+
+/* Crisp Dynamic-Island status pill (never truncate with ellipsis) */
+.rec-dock .live-state{max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap;font-weight:500;letter-spacing:.01em}

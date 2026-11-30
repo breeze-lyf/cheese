@@ -198,23 +198,41 @@ function speakerForModel(id){
 function isInWorkspace(){
   return running || manualWorkspace || !!sessionId || TranscriptUI.snapshotSegments(transcriptStore).length > 0;
 }
+function compactLiveBadge(text, cls){
+  const t = String(text || "").trim();
+  if (!t) return running ? "聆听中" : "待命";
+  if (cls === "err") return "连接异常";
+  if (t.includes("双轨")) return "双轨聆听";
+  if (t.includes("正在聆听")) return "聆听中";
+  if (t.includes("静音") || t.includes("暂停")) return "已暂停";
+  if (t.includes("演练")) return "演练中";
+  if (t.includes("说 3 秒") || t.includes("录入") || t.includes("声纹")) return "声纹录制";
+  if (t.includes("历史")) return "历史记录";
+  if (t.includes("已结束") || t.includes("已停止")) return "已结束";
+  if (t.includes("启动台") || t.includes("清空") || t.includes("就绪") || t.includes("待命") || t.includes("未聆听")) return "待命";
+  if (cls === "warn") return running ? "聆听中" : "注意";
+  return t.length <= 6 ? t : (running ? "聆听中" : "待命");
+}
 function setLiveState(text, cls){
+  const full = String(text || "").trim();
+  const badge = compactLiveBadge(full, cls);
   const el = $("live-state");
   if (el){
-    el.textContent = text;
-    el.title = text; // full text on hover; CSS ellipsis keeps one line
+    el.textContent = badge;
+    el.title = full || badge;
     el.className = "live-state" + (cls ? " " + cls : "");
   }
   const fb = $("launch-feedback");
   if (fb){
-    const quiet = !text || text === "未聆听" || text.startsWith("当前会议已清空");
+    const quiet = !full || full === "未聆听" || full === "就绪" || full === "待命"
+      || full.startsWith("当前会议已清空") || full.startsWith("已回到启动台");
     if (quiet || isInWorkspace()){
       fb.hidden = true;
       fb.textContent = "";
       fb.className = "launch-feedback";
     } else {
       fb.hidden = false;
-      fb.textContent = text;
+      fb.textContent = full;
       fb.className = "launch-feedback" + (cls ? " " + cls : "");
     }
   }
