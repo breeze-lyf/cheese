@@ -1875,3 +1875,26 @@ body.paused .rec-dot {
   color: var(--ink-3);
   letter-spacing: .01em;
 }
+
+/* === Smooth Drawer Slide-In & Backdrop Fade Animations (m55) === */
+@keyframes drawerSlideIn {
+  from { opacity: 0; transform: translateX(28px) scale(0.985); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.history-panel:not([hidden]) {
+  animation: drawerSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 0 24px 60px -16px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+.history-backdrop:not([hidden]) {
+  animation: backdropFadeIn 0.18s ease-out both;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}

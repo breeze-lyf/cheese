@@ -282,12 +282,22 @@ function briefFields(){
 }
 
 function syncBackdrop(){
-  const anyOpen = ["history-panel", "kb-panel", "recap-panel", "brief-panel"].some(id => {
+  const anyOpen = ["history-panel", "kb-panel", "recap-panel", "brief-panel", "vp-panel"].some(id => {
     const el = $(id);
     return el && !el.hidden;
   });
   const bd = $("history-backdrop");
   if (bd) bd.hidden = !anyOpen;
+}
+function closeAllDrawers(exceptId = ""){
+  if (exceptId !== "history-panel") { const e = $("history-panel"); if (e) e.hidden = true; historyOpen = false; }
+  if (exceptId !== "kb-panel") { const e = $("kb-panel"); if (e) e.hidden = true; }
+  if (exceptId !== "recap-panel") { const e = $("recap-panel"); if (e) e.hidden = true; }
+  if (exceptId !== "brief-panel") { const e = $("brief-panel"); if (e) e.hidden = true; }
+  if (exceptId !== "vp-panel") { const e = $("vp-panel"); if (e) e.hidden = true; }
+  if (exceptId !== "vp-tag-modal") { const e = $("vp-tag-modal"); if (e) e.hidden = true; }
+  closeAvPopover();
+  syncBackdrop();
 }
 
 function briefParts(){
@@ -2420,16 +2430,17 @@ async function loadVoiceprints(){
 }
 
 function openVpPanel(){
-  const p = $("vp-panel"), bd = $("history-backdrop");
+  const p = $("vp-panel");
   if (!p) return;
+  closeAllDrawers("vp-panel");
   p.hidden = false;
-  if (bd) bd.hidden = false;
+  syncBackdrop();
   loadVoiceprints();
 }
 function closeVpPanel(){
-  const p = $("vp-panel"), bd = $("history-backdrop");
+  const p = $("vp-panel");
   if (p) p.hidden = true;
-  if (bd) bd.hidden = true;
+  syncBackdrop();
 }
 
 let vpTagTargetSpk = "";
@@ -2908,7 +2919,7 @@ function maybeShowRecapBar(){
 
 
 function openKb(){
-  closeAvPopover();
+  closeAllDrawers("kb-panel");
   $("kb-panel").hidden = false;
   syncBackdrop();
   loadKbList();
@@ -3585,11 +3596,7 @@ function bindControls(){
   bindOne("btn-history", "click", openHistory, "打开历史");
   bindOne("btn-history-close", "click", closeHistory, "关闭历史");
   bindOne("history-backdrop", "click", () => {
-    closeHistory();
-    closeKb();
-    closeRecapPanel();
-    closeBriefPanel();
-    closeAvPopover();
+    closeAllDrawers();
   }, "关闭面板");
   document.addEventListener("click", ev => {
     const pop = $("av-popover");
@@ -3666,11 +3673,7 @@ function bindControls(){
   bindOne("btn-recap-download", "click", downloadRecap, "下载复盘");
   document.addEventListener("keydown", onAction(ev => {
     if (ev.key === "Escape"){
-      if (historyOpen) closeHistory();
-      closeKb();
-      closeRecapPanel();
-      closeBriefPanel();
-      closeAvPopover();
+      closeAllDrawers();
       if (document.body.classList.contains("teleprompter")) toggleTeleprompter();
     } else if ((ev.key === "t" || ev.key === "T") && !ev.metaKey && !ev.ctrlKey && !ev.altKey){
       const tag = (document.activeElement && document.activeElement.tagName) || "";
