@@ -1528,38 +1528,37 @@ function renderRadar(payload){
     arc.setAttribute("stroke", openCount > 0 ? "#D97706" : "#059669");
   }
   if (!el) return;
-  let html = '<div class="radar-sec"><div class="radar-sec-head"><h3>异议拆弹清单</h3><span class="radar-count">' +
-    (objs.length ? (openCount + " 待回应 / 共 " + objs.length) : "暂无") + "</span></div>";
-  if (!objs.length){
-    html += '<div class="radar-empty">客户提出价格、安全、交付周期等顾虑后，会自动追踪是否已拆弹。</div>';
-  } else {
-    html += '<div class="radar-list">' + objs.map(o => {
-      const isOpen = o.status !== "addressed";
-      const cls = "obj-item " + (isOpen ? "open" : "addressed") + (o.severity === "high" ? " high" : "");
-      return '<div class="' + cls + '">' +
-        '<div class="obj-top"><span class="obj-st ' + (isOpen ? "open" : "addressed") + '">' +
-        (isOpen ? (o.severity === "high" ? "关键卡点 · 待回应" : "待回应") : "已回应 ✓") + "</span>" +
-        (isOpen ? '<button type="button" class="obj-reply-btn" data-obj="' + escapeHtml(o.text || "") + '">补答此异议 →</button>' : "") +
-        '</div><div class="obj-text">' + escapeHtml(o.text || "") + "</div></div>";
-    }).join("") + "</div>";
+  if (!objs.length && !cmts.length){
+    el.hidden = true;
+    el.innerHTML = "";
+    return;
   }
-  html += "</div>";
-
-  html += '<div class="radar-sec"><div class="radar-sec-head"><h3>口头承诺守护</h3>' +
-    (cmts.length ? '<button type="button" class="btn-ghost btn-mini" id="btn-copy-commitments">复制承诺</button>' : '<span class="radar-count">暂无</span>') +
-    "</div>";
-  if (!cmts.length){
-    html += '<div class="radar-empty">会上答应客户的发资料、排期、报价等口头承诺会自动记在这里，防会后遗忘。</div>';
-  } else {
-    html += '<div class="radar-list">' + cmts.map(c => {
+  el.hidden = false;
+  let html = "";
+  if (objs.length){
+    html += '<div class="min-card radar-sec"><div class="radar-sec-head"><h3 class="min-card-h" style="margin:0">异议拆弹清单</h3><span class="radar-count">' +
+      openCount + " 待回应 / 共 " + objs.length + "</span></div>" +
+      '<div class="radar-list">' + objs.map(o => {
+        const isOpen = o.status !== "addressed";
+        const cls = "obj-item " + (isOpen ? "open" : "addressed") + (o.severity === "high" ? " high" : "");
+        return '<div class="' + cls + '">' +
+          '<div class="obj-top"><span class="obj-st ' + (isOpen ? "open" : "addressed") + '">' +
+          (isOpen ? (o.severity === "high" ? "关键卡点 · 待回应" : "待回应") : "已回应 ✓") + "</span>" +
+          (isOpen ? '<button type="button" class="obj-reply-btn" data-obj="' + escapeHtml(o.text || "") + '">补答此异议 →</button>' : "") +
+          '</div><div class="obj-text">' + escapeHtml(o.text || "") + "</div></div>";
+      }).join("") + "</div></div>";
+  }
+  if (cmts.length){
+    html += '<div class="min-card radar-sec"><div class="radar-sec-head"><h3 class="min-card-h" style="margin:0">口头承诺守护</h3>' +
+      '<button type="button" class="btn-ghost btn-mini" id="btn-copy-commitments">复制承诺</button></div>' +
+      '<div class="radar-list">' + cmts.map(c => {
       const isClient = (c.owner || "").includes("客户");
       return '<div class="cmt-item"><div class="cmt-top"><span class="cmt-owner' + (isClient ? " client" : "") + '">' +
         escapeHtml(c.owner || "我方") + "</span>" +
         (c.due_hint ? '<span class="cmt-due">截止 · ' + escapeHtml(c.due_hint) + "</span>" : "") +
         '</div><div class="cmt-text">' + escapeHtml(c.text || "") + "</div></div>";
-    }).join("") + "</div>";
+    }).join("") + "</div></div>";
   }
-  html += "</div>";
   el.innerHTML = html;
 
   el.querySelectorAll(".obj-reply-btn").forEach(btn => {
@@ -1678,13 +1677,13 @@ function applyCenterTab(){
 }
 
 function applyRightTab(){
+  if (rightTab === "radar") rightTab = "minutes";
   document.querySelectorAll(".rtab").forEach(btn => {
     const on = btn.dataset.rtab === rightTab;
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-selected", on ? "true" : "false");
   });
   if ($("rview-transcript")) $("rview-transcript").hidden = rightTab !== "transcript";
-  if ($("view-radar")) $("view-radar").hidden = rightTab !== "radar";
   if ($("view-minutes")) $("view-minutes").hidden = rightTab !== "minutes";
 }
 
@@ -3464,7 +3463,7 @@ function bindControls(){
     else document.body.classList.remove("sb-collapsed");
   }, "展开侧边栏");
   if ($("hud-obj-btn")){
-    bindOne("hud-obj-btn", "click", () => { openRightTab("radar"); }, "打开异议与承诺");
+    bindOne("hud-obj-btn", "click", () => { openRightTab("minutes"); }, "打开异议与纪要");
   }
   document.querySelectorAll(".scene-tile").forEach(btn => {
     bindOne(btn, "click", () => applyPreset(btn.dataset.preset), "选择会议场景");
