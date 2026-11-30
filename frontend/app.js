@@ -2736,11 +2736,10 @@ async function stopListening({ fromClose=false }={}){
 async function clearSession(){
   const hasContent = TranscriptUI.snapshotSegments(transcriptStore).length || livePayload || sessionId;
   if (hasContent && !window.confirm("开始新会议？当前记录已自动保存到历史。")) return;
+  clearTimeout(snapshotTimer);
+  clearTimeout(graphSyncTimer);
   await stopListening();
   stopLiveDemo();
-  if (sessionId){
-    try { await api("POST", "/session/" + sessionId + "/clear", {}); } catch {}
-  }
   manualWorkspace = false;
   document.body.classList.remove("teleprompter");
   syncTeleprompterBtn();
@@ -2749,6 +2748,7 @@ async function clearSession(){
   pendingTurns = [];
   speakersMeta = new Map();
   sessionTitle = "";
+  sessionTitleManual = false;
   recStartedAt = 0;
   answerCards = [];
   routingStats = { filtered: 0, archived: 0, answered: 0 };

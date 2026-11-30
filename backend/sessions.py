@@ -243,7 +243,9 @@ def apply_snapshot(sid: str, *, transcript=None, speaker_roles=None, title=None,
         if not session:
             return None
         if isinstance(transcript, list):
-            session["transcript"] = transcript[-200:]
+            # Guard: never wipe an existing non-empty transcript with an empty snapshot
+            if transcript or not session.get("transcript"):
+                session["transcript"] = transcript[-200:]
         if isinstance(speaker_roles, dict):
             session["speaker_roles"] = {str(k)[:32]: str(v)[:16] for k, v in list(speaker_roles.items())[:16]}
         if isinstance(asked_questions, list):
@@ -304,21 +306,9 @@ def resume(sid: str) -> dict | None:
 
 
 def clear(sid: str) -> dict | None:
-    """Clear the current working session only. History files are kept."""
+    """Detach the finished session from active memory without wiping its saved history."""
     with _lock:
-        session = _sessions.get(sid)
-        if not session:
-            return None
-        session["turns"] = []
-        session["transcript"] = []
-        session["speaker_roles"] = {}
-        session["asked_questions"] = []
-        session["answer_cards"] = []
-        session["last_payload"] = None
-        session["routing_stats"] = {"filtered": 0, "archived": 0, "answered": 0}
-        session["stopped"] = False
-        session["updated_at"] = time.time()
-        return session
+        return _sessions.pop(sid, None)
 
 
 def load_from_history(owner: str, sid: str) -> dict | None:
@@ -358,6 +348,12 @@ def persist(session: dict) -> None:
     owner = session.get("owner")
     if not owner:
         return
+    # Ironclad guard: never let an empty in-memory state wipe an existing non-empty history file
+    has_mem = bool(session.get("transcript") or session.get("turns") or session.get("answer_cards"))
+    if not has_mem:
+        existing = history.load(owner, session["id"])
+        if existing and (existing.get("transcript") or existing.get("turns") or existing.get("answer_cards")):
+            return
     history.save(owner, {
         "id": session["id"],
         "title": session.get("title") or "",
