@@ -2162,7 +2162,7 @@ function connectSpeech(){
       let data;
       try { data = JSON.parse(ev.data); } catch { return; }
       if (data.type === "ready") {
-        setLiveState(muted ? "已静音。" : (hasSys ? "双轨聆听中（麦克风=我 / 会议音=远端）" : "正在聆听 · 说完一句自动出答案"), "ok");
+        setLiveState(muted ? "已静音。" : (hasSys ? "双轨声纹聆听中（本地麦克风 + 线上会议音独立防叠音）" : "正在聆听 · 说完一句自动出答案"), "ok");
         if (Array.isArray(data.voiceprints)) syncVoiceprintsState(data.voiceprints);
       }
       if (data.type === "speaker_saved" && data.profile) {
@@ -2448,7 +2448,7 @@ function initVpTagModal(){
       }
       return;
     }
-    const targetWs = (sysWs && sysWs.readyState === 1 && vpTagTargetSpk !== "spk_me") ? sysWs : ws;
+    const targetWs = (sysWs && sysWs.readyState === 1 && vpTagTargetSpk.startsWith("rmt_")) ? sysWs : ws;
     if (!targetWs || targetWs.readyState !== 1) {
       showToast("当前未在实时开会，请从声纹库下方「近期会话出现的声音」中补登记");
       close();

@@ -400,8 +400,9 @@ class StreamSession:
         if not self.owner:
             return {"type": "speaker_save_fail", "message": "需要登录后才能保存声纹"}
         vec = None
+        lookup_sid = ("spk_" + speaker_id[4:]) if speaker_id.startswith("rmt_") else speaker_id
         for sid, centroid, _n in self.cluster.centroids:
-            if sid == speaker_id:
+            if sid == speaker_id or sid == lookup_sid:
                 vec = centroid
                 break
         if vec is None:
@@ -622,19 +623,12 @@ class StreamSession:
         speaker_role = None
         score = 0.0
         reattrs: list[dict] = []
-        if self.track == "mic":
-            # Online dual-track mode: local microphone is 100% the user ("我").
-            speaker_id, speaker_name, speaker_role, score = "spk_me", "我", "me", 1.0
-        elif not too_short and buf.size:
+        if not too_short and buf.size:
             emb = self._embed(buf)
             if emb is not None:
-                # 1. Persistent voiceprint library wins (self + remembered colleagues/clients)
-                vp_pool = (
-                    [p for p in self._vp_profiles if p["id"] != "vp_me"]
-                    if self.track == "system"
-                    else self._vp_profiles
-                )
-                matched_vp, vp_score = voiceprints.match_profile(vp_pool, emb)
+                # 1. Persistent voiceprint library wins on ALL tracks (mic & system)
+                # so multi-person local rooms and shared accounts always rely on voiceprint.
+                matched_vp, vp_score = voiceprints.match_profile(self._vp_profiles, emb)
                 if matched_vp is not None:
                     speaker_id = "spk_me" if matched_vp["id"] == "vp_me" else matched_vp["id"]
                     speaker_name = matched_vp["name"]
@@ -643,7 +637,7 @@ class StreamSession:
                     # Online EMA adaptation on clean high-confidence utterances
                     if vp_score >= voiceprints.EMA_MIN_SCORE and dur >= 2.2:
                         voiceprints.ema_adapt(self.owner, matched_vp, emb)
-                elif self.track != "system" and self.me_embedding is not None and cosine(emb, self.me_embedding) >= ME_MATCH_THRESHOLD:
+                elif self.me_embedding is not None and cosine(emb, self.me_embedding) >= ME_MATCH_THRESHOLD:
                     speaker_id, speaker_name, speaker_role, score = "spk_me", "我", "me", cosine(emb, self.me_embedding)
                 else:
                     speaker_id, score, reattrs = self.cluster.assign(
@@ -658,6 +652,12 @@ class StreamSession:
             speaker_id, score, reattrs = self.cluster.assign(
                 utt_id, None, started_ms, ended_ms, too_short=True
             )
+        # Keep anonymous cluster IDs distinct between local mic and remote system tracks
+        if self.track == "system" and speaker_id.startswith("spk_") and speaker_id != "spk_me":
+            speaker_id = "rmt_" + speaker_id[4:]
+            for r in reattrs:
+                if isinstance(r, dict) and str(r.get("speaker_id") or "").startswith("spk_") and r.get("speaker_id") != "spk_me":
+                    r["speaker_id"] = "rmt_" + str(r["speaker_id"])[4:]
 
         # 2nd-pass offline SenseVoiceSmall rescoring (runs outside streaming lock).
         draft_text = text
@@ -695,13 +695,14 @@ class StreamSession:
         events.extend(reattrs)
 
         # Persist unidentified session speaker centroids so they can be registered later in Voiceprint Library
-        if self.owner and speaker_id.startswith("spk_") and speaker_id != "spk_me":
+        if self.owner and (speaker_id.startswith("spk_") or speaker_id.startswith("rmt_")) and speaker_id != "spk_me":
+            raw_sid = ("spk_" + speaker_id[4:]) if speaker_id.startswith("rmt_") else speaker_id
             final_text = events[-len(reattrs) - 1].get("text") or text
             prev_q = self._recent_quotes.get(speaker_id, "")
             if final_text and (len(final_text) >= len(prev_q) or len(prev_q) < 8):
                 self._recent_quotes[speaker_id] = final_text[:48]
             for sid, centroid, cnt in self.cluster.centroids:
-                if sid == speaker_id:
+                if sid == raw_sid:
                     try:
                         voiceprints.record_recent_speaker(
                             self.owner,
