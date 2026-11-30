@@ -477,6 +477,9 @@ def _derive_auto_title(session: dict) -> str:
 def _refresh_title(session: dict) -> None:
     if session.get("title_manual"):
         return
+    # Once whole-conversation auto-title has run, do not let a single-turn payload overwrite it
+    if session.get("auto_title_at") and _clean_title(session.get("title") or ""):
+        return
     auto = _derive_auto_title(session)
     if auto:
         session["title"] = auto
