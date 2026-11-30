@@ -8,7 +8,10 @@ Three outcomes:
 """
 from __future__ import annotations
 
+import json
+import os
 import re
+import urllib.request
 
 _FILLERS = {
     "嗯", "嗯嗯", "嗯嗯嗯", "哦", "哦哦", "噢", "好", "好的", "好啊", "好嘞", "好滴", "好的好的",
@@ -120,6 +123,53 @@ def _is_real_question(t: str) -> bool:
     return any(w in cleaned for w in _STRONG_Q)
 
 
+_LAYA_QUESTIONS = {
+    "intent": {
+        "type": "choice",
+        "instructions": "判断客户这句话属于哪一类？",
+        "criteria": {
+            "question": "客户在提问、咨询报价/周期/案例/对接、表达担心或要求确认细节",
+            "statement": "客户只是在介绍自家背景、寒暄、过渡或发表普通陈述看法，没有提问",
+        },
+    }
+}
+
+
+def _system1_classify(text: str) -> str | None:
+    """Call local Laya (or Jev-compatible) /v1/systemone for ~90ms semantic routing.
+
+    Returns ANSWER_AND_UPDATE / ARCHIVE_ONLY on success, or None to fall back to rules.
+    """
+    url = (os.environ.get("DECISION_API_URL") or "").strip()
+    if not url:
+        return None
+    threshold = float(os.environ.get("DECISION_Q_THRESHOLD", "0.52"))
+    timeout_s = float(os.environ.get("DECISION_TIMEOUT_S", "0.8"))
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    api_key = (os.environ.get("DECISION_API_KEY") or "").strip()
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
+    payload = json.dumps({
+        "model": os.environ.get("DECISION_MODEL", "multilingual"),
+        "state": {"utterance": text[:400]},
+        "questions": _LAYA_QUESTIONS,
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        ans = ((data.get("answers") or {}).get("intent") or {})
+        probs = ans.get("probabilities") or {}
+        pq = float(probs.get("question", 0.0))
+        if pq >= threshold:
+            return ANSWER_AND_UPDATE
+        if ans.get("choice") == "statement":
+            return ARCHIVE_ONLY
+    except Exception:
+        return None
+    return None
+
+
 def classify(speaker: str, text: str, *, force: bool = False) -> str:
     if force:
         return ANSWER_AND_UPDATE
@@ -134,11 +184,15 @@ def classify(speaker: str, text: str, *, force: bool = False) -> str:
     plain = re.sub(r"[\s，,。.!！?？~～、]", "", t)
     if len(plain) < 4 and not any(w in t for w in _DIRECT_OBJECTION_WORDS):
         return ARCHIVE_ONLY
-    # 陈述/讲解（哪怕很长、哪怕带反问语气）不调起答案卡，
-    # 只归档——慢通道照常拿它更新图谱。宁缺毋滥。
-    if _is_real_question(t):
-        return ANSWER_AND_UPDATE
+    # 强异议/直接询价词无条件放行（避免遗漏委婉担心/报价诉求）
     if any(w in t for w in _DIRECT_OBJECTION_WORDS):
+        return ANSWER_AND_UPDATE
+    # 优先走本地 Laya / Jev System 1 语义决策（~90ms），彻底干掉陈述句假阳性
+    s1 = _system1_classify(t)
+    if s1 is not None:
+        return s1
+    # 降级规则兜底
+    if _is_real_question(t):
         return ANSWER_AND_UPDATE
     if any(w in t for w in _TOPIC_WORDS) and any(c in t for c in _INTENT_CUES):
         return ANSWER_AND_UPDATE

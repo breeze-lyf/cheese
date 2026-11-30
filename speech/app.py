@@ -540,6 +540,7 @@ async def handle_ws(ws: WebSocket, headers: dict[str, str], query: dict[str, lis
                     # Only 16 kHz pcm_s16le is accepted in this milestone.
                     sr = int(data.get("sample_rate") or SAMPLE_RATE)
                     enc = str(data.get("encoding") or "pcm_s16le")
+                    track = str(data.get("track") or "mixed")
                     if sr != SAMPLE_RATE or enc != "pcm_s16le":
                         await ws.send_json(
                             {
@@ -549,7 +550,8 @@ async def handle_ws(ws: WebSocket, headers: dict[str, str], query: dict[str, lis
                             }
                         )
                     else:
-                        await ws.send_json({"type": "config_ok", "sample_rate": SAMPLE_RATE, "encoding": enc})
+                        session.set_track(track)
+                        await ws.send_json({"type": "config_ok", "sample_rate": SAMPLE_RATE, "encoding": enc, "track": session.track})
                     continue
                 if typ == "enroll_commit":
                     result = await asyncio.to_thread(

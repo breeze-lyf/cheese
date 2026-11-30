@@ -39,9 +39,13 @@ let audioCtx = null;
 let sourceNode = null;
 let worklet = null;
 let processor = null;
+let sysWorklet = null;
+let sysProcessor = null;
 let muteNode = null;
 let ws = null;
+let sysWs = null;
 let leftover = new Float32Array(0);
+let sysLeftover = new Float32Array(0);
 let speakersMeta = new Map();
 let recStartedAt = 0;
 let recTimerId = 0;
@@ -1766,6 +1770,22 @@ function feed(f32, sampleRate){
   leftover = merged.subarray(off);
 }
 
+function feedSys(f32, sampleRate){
+  if (muted) return;
+  if (!sysWs || sysWs.readyState !== WebSocket.OPEN) return;
+  const resampled = downsample(f32, sampleRate, 16000);
+  const merged = new Float32Array(sysLeftover.length + resampled.length);
+  merged.set(sysLeftover);
+  merged.set(resampled, sysLeftover.length);
+  const frame = 1600;
+  let off = 0;
+  while (off + frame <= merged.length){
+    sysWs.send(floatTo16(merged.subarray(off, off + frame)).buffer);
+    off += frame;
+  }
+  sysLeftover = merged.subarray(off);
+}
+
 function upsertTranscript(ev){
   if (ev && ev.wall_ms == null) ev.wall_ms = Date.now(); // wall clock for the bubble timestamp
   if (ev && ev.type === "final" && TranscriptUI.isKnownSpeaker(ev.speaker_id)) {
@@ -1918,28 +1938,36 @@ async function startListening(){
   audioCtx = new AudioContext();
   muteNode = audioCtx.createGain();
   muteNode.gain.value = 0;
+  const hasSys = !!(meetingStream && meetingStream.getAudioTracks().length);
   const onAudio = (f32) => feed(f32, audioCtx.sampleRate);
+  const onSysAudio = (f32) => feedSys(f32, audioCtx.sampleRate);
   try {
     await audioCtx.audioWorklet.addModule("pcm-worklet.js");
     worklet = new AudioWorkletNode(audioCtx, "pcm-tap");
     worklet.port.onmessage = (e) => onAudio(e.data);
     sourceNode = audioCtx.createMediaStreamSource(media);
     sourceNode.connect(worklet);
-    if (meetingStream && meetingStream.getAudioTracks().length){
-      displaySource = audioCtx.createMediaStreamSource(new MediaStream(meetingStream.getAudioTracks()));
-      displaySource.connect(worklet);
-    }
     worklet.connect(muteNode);
+    if (hasSys){
+      sysWorklet = new AudioWorkletNode(audioCtx, "pcm-tap");
+      sysWorklet.port.onmessage = (e) => onSysAudio(e.data);
+      displaySource = audioCtx.createMediaStreamSource(new MediaStream(meetingStream.getAudioTracks()));
+      displaySource.connect(sysWorklet);
+      sysWorklet.connect(muteNode);
+    }
   } catch (err) {
     processor = audioCtx.createScriptProcessor(4096, 1, 1);
     processor.onaudioprocess = (e) => onAudio(e.inputBuffer.getChannelData(0).slice());
     sourceNode = audioCtx.createMediaStreamSource(media);
     sourceNode.connect(processor);
-    if (meetingStream && meetingStream.getAudioTracks().length){
-      displaySource = audioCtx.createMediaStreamSource(new MediaStream(meetingStream.getAudioTracks()));
-      displaySource.connect(processor);
-    }
     processor.connect(muteNode);
+    if (hasSys){
+      sysProcessor = audioCtx.createScriptProcessor(4096, 1, 1);
+      sysProcessor.onaudioprocess = (e) => onSysAudio(e.inputBuffer.getChannelData(0).slice());
+      displaySource = audioCtx.createMediaStreamSource(new MediaStream(meetingStream.getAudioTracks()));
+      displaySource.connect(sysProcessor);
+      sysProcessor.connect(muteNode);
+    }
   }
   muteNode.connect(audioCtx.destination);
   running = true;
@@ -1964,46 +1992,81 @@ async function startListening(){
 
 function connectSpeech(){
   if (!running || userStop) return;
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-  leftover = new Float32Array(0); // drop stale samples across the connection gap
+  const hasSys = !!(meetingStream && meetingStream.getAudioTracks().length);
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/p-api/live-assist-speech/ws`);
-  ws.binaryType = "arraybuffer";
-  ws.onopen = () => {
-    reconnectAttempt = 0;
-    ws.send(JSON.stringify({ type: "config", sample_rate: 16000, encoding: "pcm_s16le" }));
-  };
-  ws.onmessage = (ev) => {
-    let data;
-    try { data = JSON.parse(ev.data); } catch { return; }
-    if (data.type === "ready") {
-      setLiveState(muted ? "已静音。" : "正在聆听 · 说完一句自动出答案", "ok");
-      if (Array.isArray(data.voiceprints)) syncVoiceprintsState(data.voiceprints);
-    }
-    if (data.type === "speaker_saved" && data.profile) {
-      const p = data.profile;
-      speakerNames[data.speaker_id] = p.name;
-      roles[data.speaker_id] = p.role;
-      speakerNames[p.id] = p.name;
-      roles[p.id] = p.role;
-      renderChips(liveChipList());
-      renderTranscript();
-      showToast("已记住「" + p.name + "」的声纹" + (p.shared ? "（团队同事共享）" : "") + "，下次开会自动识别");
-      loadVoiceprints();
-    }
-    if (data.type === "speaker_save_fail") {
-      showToast(data.message || "保存声纹失败");
-    }
-    if (data.type === "error") setLiveState(data.message || data.code || "语音服务错误", "err");
-    if (data.type === "interim" && data.text) upsertTranscript(data);
-    if (data.type === "final" || data.type === "reattribute") upsertTranscript(data);
-  };
-  ws.onclose = () => {
-    ws = null;
-    if (!running || userStop) return;
-    scheduleReconnect();
-  };
-  ws.onerror = () => {}; // onclose always follows; keep status text stable
+  if (!ws || (ws.readyState !== WebSocket.OPEN && ws.readyState !== WebSocket.CONNECTING)) {
+    leftover = new Float32Array(0);
+    ws = new WebSocket(`${proto}://${location.host}/p-api/live-assist-speech/ws`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      reconnectAttempt = 0;
+      ws.send(JSON.stringify({ type: "config", sample_rate: 16000, encoding: "pcm_s16le", track: hasSys ? "mic" : "mixed" }));
+    };
+    ws.onmessage = (ev) => {
+      let data;
+      try { data = JSON.parse(ev.data); } catch { return; }
+      if (data.type === "ready") {
+        setLiveState(muted ? "已静音。" : (hasSys ? "双轨聆听中（麦克风=我 / 会议音=远端）" : "正在聆听 · 说完一句自动出答案"), "ok");
+        if (Array.isArray(data.voiceprints)) syncVoiceprintsState(data.voiceprints);
+      }
+      if (data.type === "speaker_saved" && data.profile) {
+        const p = data.profile;
+        speakerNames[data.speaker_id] = p.name;
+        roles[data.speaker_id] = p.role;
+        speakerNames[p.id] = p.name;
+        roles[p.id] = p.role;
+        renderChips(liveChipList());
+        renderTranscript();
+        showToast("已记住「" + p.name + "」的声纹" + (p.shared ? "（团队同事共享）" : "") + "，下次开会自动识别");
+        loadVoiceprints();
+      }
+      if (data.type === "speaker_save_fail") {
+        showToast(data.message || "保存声纹失败");
+      }
+      if (data.type === "error") setLiveState(data.message || data.code || "语音服务错误", "err");
+      if (data.type === "interim" && data.text) upsertTranscript(data);
+      if (data.type === "final" || data.type === "reattribute") upsertTranscript(data);
+    };
+    ws.onclose = () => {
+      ws = null;
+      if (!running || userStop) return;
+      scheduleReconnect();
+    };
+    ws.onerror = () => {};
+  }
+  if (hasSys && (!sysWs || (sysWs.readyState !== WebSocket.OPEN && sysWs.readyState !== WebSocket.CONNECTING))) {
+    sysLeftover = new Float32Array(0);
+    sysWs = new WebSocket(`${proto}://${location.host}/p-api/live-assist-speech/ws`);
+    sysWs.binaryType = "arraybuffer";
+    sysWs.onopen = () => {
+      sysWs.send(JSON.stringify({ type: "config", sample_rate: 16000, encoding: "pcm_s16le", track: "system" }));
+    };
+    sysWs.onmessage = (ev) => {
+      let data;
+      try { data = JSON.parse(ev.data); } catch { return; }
+      if (data.utterance_id) data.utterance_id = "sys_" + data.utterance_id;
+      if (data.type === "speaker_saved" && data.profile) {
+        const p = data.profile;
+        speakerNames[data.speaker_id] = p.name;
+        roles[data.speaker_id] = p.role;
+        speakerNames[p.id] = p.name;
+        roles[p.id] = p.role;
+        renderChips(liveChipList());
+        renderTranscript();
+        showToast("已记住「" + p.name + "」的声纹" + (p.shared ? "（团队同事共享）" : "") + "，下次开会自动识别");
+        loadVoiceprints();
+      }
+      if (data.type === "speaker_save_fail") showToast(data.message || "保存声纹失败");
+      if (data.type === "interim" && data.text) upsertTranscript(data);
+      if (data.type === "final" || data.type === "reattribute") upsertTranscript(data);
+    };
+    sysWs.onclose = () => {
+      sysWs = null;
+      if (!running || userStop) return;
+      scheduleReconnect();
+    };
+    sysWs.onerror = () => {};
+  }
 }
 
 function scheduleReconnect(){
@@ -2224,13 +2287,14 @@ function initVpTagModal(){
       }
       return;
     }
-    if (!ws || ws.readyState !== 1) {
+    const targetWs = (sysWs && sysWs.readyState === 1 && vpTagTargetSpk !== "spk_me") ? sysWs : ws;
+    if (!targetWs || targetWs.readyState !== 1) {
       showToast("当前未在实时开会，请从声纹库下方「近期会话出现的声音」中补登记");
       close();
       return;
     }
     if (!vpTagTargetSpk) return;
-    ws.send(JSON.stringify({
+    targetWs.send(JSON.stringify({
       type: "save_speaker",
       speaker_id: vpTagTargetSpk,
       name,
@@ -2424,13 +2488,20 @@ async function stopListening({ fromClose=false }={}){
   if (ws && !fromClose){
     try { ws.close(); } catch {}
   }
+  if (sysWs && !fromClose){
+    try { sysWs.close(); } catch {}
+  }
   ws = null;
+  sysWs = null;
+  sysLeftover = new Float32Array(0);
   try { if (worklet) worklet.disconnect(); } catch {}
   try { if (processor) processor.disconnect(); } catch {}
+  try { if (sysWorklet) sysWorklet.disconnect(); } catch {}
+  try { if (sysProcessor) sysProcessor.disconnect(); } catch {}
   try { if (displaySource) displaySource.disconnect(); } catch {}
   try { if (sourceNode) sourceNode.disconnect(); } catch {}
   try { if (muteNode) muteNode.disconnect(); } catch {}
-  worklet = processor = displaySource = sourceNode = muteNode = null;
+  worklet = processor = sysWorklet = sysProcessor = displaySource = sourceNode = muteNode = null;
   const ctxToClose = audioCtx;
   audioCtx = null;
   if (media){ media.getTracks().forEach(t => t.stop()); media = null; }

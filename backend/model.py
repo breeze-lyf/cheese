@@ -151,11 +151,13 @@ def stream_complete(user_text: str, on_delta=None, *, system: str | None = None,
     """
     if not configured():
         raise ModelError("not_configured", "模型未配置")
-    base = os.environ["LLM_BASE"].rstrip("/")
+    base = (os.environ.get("LLM_FAST_BASE") or os.environ["LLM_BASE"]).rstrip("/")
+    api_key = os.environ.get("LLM_FAST_KEY") or os.environ["LLM_KEY"]
+    model_name = os.environ.get("LLM_FAST_MODEL") or os.environ["LLM_MODEL"]
     url = base + "/chat/completions"
     eff_timeout = float(os.environ.get("LLM_TIMEOUT_S", timeout or 45))
     payload = {
-        "model": os.environ["LLM_MODEL"],
+        "model": model_name,
         "messages": [
             {"role": "system", "content": system or SYSTEM_PROMPT},
             {"role": "user", "content": user_text},
@@ -169,13 +171,14 @@ def stream_complete(user_text: str, on_delta=None, *, system: str | None = None,
         data=json.dumps(payload).encode(),
         method="POST",
         headers={
-            "Authorization": "Bearer " + os.environ["LLM_KEY"],
+            "Authorization": "Bearer " + api_key,
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
             "User-Agent": "Mozilla/5.0 live-assist/0.1",
         },
     )
     parts: list[str] = []
+    callback_err: Exception | None = None
     try:
         with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
             for raw in resp:
@@ -196,8 +199,9 @@ def stream_complete(user_text: str, on_delta=None, *, system: str | None = None,
                     if on_delta:
                         try:
                             on_delta(delta)
-                        except Exception:
-                            pass
+                        except Exception as cb_exc:
+                            callback_err = cb_exc
+                            break
     except urllib.error.HTTPError as exc:
         exc.read()
         raise ModelError("http_error", f"模型接口返回 HTTP {exc.code}") from exc
@@ -208,6 +212,8 @@ def stream_complete(user_text: str, on_delta=None, *, system: str | None = None,
         if "time" in name.lower() or "timeout" in str(exc).lower():
             raise ModelError("timeout", "模型调用超时") from exc
         raise ModelError("network_error", "模型调用失败") from exc
+    if callback_err is not None:
+        raise callback_err
     return {"content": "".join(parts), "usage": {}}
 
 

@@ -382,7 +382,12 @@ class StreamSession:
             self.me_embedding = me_prof["vec"]
         self._session_tag = uuid.uuid4().hex[:8]
         self._recent_quotes: dict[str, str] = {}
+        self.track = "mixed"  # "mixed" (offline), "mic" (online self), "system" (online remote)
         self._vad = engine.create_vad()
+
+    def set_track(self, track: str) -> None:
+        if track in ("mixed", "mic", "system"):
+            self.track = track
 
     def reload_voiceprints(self) -> list[dict]:
         self._vp_profiles = voiceprints.load_for_session(self.owner, model_tag=self._model_tag)
@@ -617,11 +622,19 @@ class StreamSession:
         speaker_role = None
         score = 0.0
         reattrs: list[dict] = []
-        if not too_short and buf.size:
+        if self.track == "mic":
+            # Online dual-track mode: local microphone is 100% the user ("我").
+            speaker_id, speaker_name, speaker_role, score = "spk_me", "我", "me", 1.0
+        elif not too_short and buf.size:
             emb = self._embed(buf)
             if emb is not None:
                 # 1. Persistent voiceprint library wins (self + remembered colleagues/clients)
-                matched_vp, vp_score = voiceprints.match_profile(self._vp_profiles, emb)
+                vp_pool = (
+                    [p for p in self._vp_profiles if p["id"] != "vp_me"]
+                    if self.track == "system"
+                    else self._vp_profiles
+                )
+                matched_vp, vp_score = voiceprints.match_profile(vp_pool, emb)
                 if matched_vp is not None:
                     speaker_id = "spk_me" if matched_vp["id"] == "vp_me" else matched_vp["id"]
                     speaker_name = matched_vp["name"]
@@ -630,7 +643,7 @@ class StreamSession:
                     # Online EMA adaptation on clean high-confidence utterances
                     if vp_score >= voiceprints.EMA_MIN_SCORE and dur >= 2.2:
                         voiceprints.ema_adapt(self.owner, matched_vp, emb)
-                elif self.me_embedding is not None and cosine(emb, self.me_embedding) >= ME_MATCH_THRESHOLD:
+                elif self.track != "system" and self.me_embedding is not None and cosine(emb, self.me_embedding) >= ME_MATCH_THRESHOLD:
                     speaker_id, speaker_name, speaker_role, score = "spk_me", "我", "me", cosine(emb, self.me_embedding)
                 else:
                     speaker_id, score, reattrs = self.cluster.assign(
