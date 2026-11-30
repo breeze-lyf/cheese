@@ -981,7 +981,7 @@ function embeddedFollowupsHtml(){
   ).join("") + '</div>';
 }
 
-function cardHtml(card, { expanded, showFollowups = false }){
+function cardHtml(card, { expanded, showFollowups = false, isLatest = false }){
   const text = cardAlt(card);
   const verify = (card.needs_lookup && !card.verified_note)
     ? '<div class="ac-verify">需要核实' + (card.lookup_reason ? "：" + escapeHtml(card.lookup_reason) : "：答案含未核实信息，现场承诺要谨慎") + "</div>"
@@ -1018,9 +1018,11 @@ function cardHtml(card, { expanded, showFollowups = false }){
   }
   const isNewCard = !seenCardIds.has(card.id);
   seenCardIds.add(card.id);
-  return '<article class="acard' + (expanded ? " open" : "") + (card.pinned ? " pinned" : "") + (isNewCard ? " card-enter" : "") +
+  const recencyCls = isLatest ? " is-latest" : (card.pinned ? "" : " is-past");
+  return '<article class="acard' + (expanded ? " open" : "") + (card.pinned ? " pinned" : "") + recencyCls + (isNewCard ? " card-enter" : "") +
     '" data-id="' + escapeHtml(card.id) + '">' +
     '<div class="ac-meta">' +
+    (isLatest ? '<span class="ac-latest-pill"><i class="ac-latest-dot"></i>最新</span>' : "") +
     (card.topic ? '<span class="ac-topic">' + escapeHtml(card.topic) + "</span>" : "") +
     '<span class="ac-time">' + escapeHtml(fmtCardTime(card.created_at)) + "</span>" +
     '<button type="button" class="ac-pin" data-act="pin">' + (card.pinned ? "已钉住" : "钉住") + "</button></div>" +
@@ -1087,7 +1089,7 @@ function renderTimeline(){
       expandedCards.add(c.id);
     }
     const isTopCard = !streamingCard && i === 0;
-    html += expandedCards.has(c.id) ? cardHtml(c, { expanded: true, showFollowups: isTopCard }) : collapsedHtml(c);
+    html += expandedCards.has(c.id) ? cardHtml(c, { expanded: true, showFollowups: isTopCard, isLatest: isTopCard }) : collapsedHtml(c);
   });
   flow.innerHTML = html;
   const hasCards = !!(answerCards.length || streamingCard);

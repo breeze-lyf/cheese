@@ -2160,3 +2160,53 @@ body.paused .rec-dot {
   color: #b45309 !important;
   border-color: rgba(217, 119, 6, 0.2) !important;
 }
+
+/* === Latest Card Highlight vs Past Card Depth Separation (m59) === */
+.acard.is-latest, .acard.streaming {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 1.5px solid rgba(0, 113, 227, 0.34) !important;
+  box-shadow: 0 12px 32px -12px rgba(0, 113, 227, 0.2), 0 0 0 3px rgba(0, 113, 227, 0.06), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+.ac-latest-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #0071e3;
+  background: rgba(0, 113, 227, 0.1);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.ac-latest-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #0071e3;
+  box-shadow: 0 0 0 2.5px rgba(0, 113, 227, 0.2);
+}
+.acard.is-past {
+  background: rgba(255, 255, 255, 0.5) !important;
+  border: 1px solid rgba(15, 23, 42, 0.06) !important;
+  box-shadow: 0 2px 8px -4px rgba(15, 23, 42, 0.05) !important;
+  opacity: 0.8;
+  transition: opacity .18s ease, background .18s ease, border-color .18s ease;
+}
+.acard.is-past:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.78) !important;
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+.acard.is-past .ac-a-core {
+  font-size: 16px !important;
+  color: var(--ink-2);
+}
+.acard-collapsed {
+  background: rgba(255, 255, 255, 0.48) !important;
+  border: 1px solid rgba(15, 23, 42, 0.06) !important;
+  opacity: 0.85;
+}
+.acard-collapsed:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.78) !important;
+}
