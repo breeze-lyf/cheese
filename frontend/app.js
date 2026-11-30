@@ -638,6 +638,9 @@ function onSseEvent(event, data){
     if (data.latency_s != null) setModelStatus("", "");
     streamingCard = null;
     renderTimeline();
+    if (data.routed === "archive" && sessionId) {
+      scheduleGraphSync();
+    }
   } else if (event === "error"){
     setModelStatus(data.message || "生成失败", "err");
   }
@@ -1104,10 +1107,47 @@ function ensureGraphCanvas(){
   return graphCanvas;
 }
 
+let graphSyncTimer = 0;
+function scheduleGraphSync(delayMs = 4500){
+  if (!sessionId) return;
+  clearTimeout(graphSyncTimer);
+  graphSyncTimer = setTimeout(() => { syncSessionWorkspaceQuietly(); }, delayMs);
+}
+async function syncSessionWorkspaceQuietly(){
+  if (!sessionId) return;
+  const sid = sessionId;
+  try {
+    const view = await api("GET", "/session/" + encodeURIComponent(sid));
+    if (sessionId !== sid || !view) return;
+    if (view.title && view.title !== sessionTitle) {
+      sessionTitle = view.title;
+      if ($("meeting-title")) $("meeting-title").textContent = meetingTitle();
+    }
+    if (view.payload && typeof view.payload === "object") {
+      const prevN = ((livePayload && livePayload.nodes) || []).length;
+      const nextN = (view.payload.nodes || []).length;
+      const prevE = ((livePayload && livePayload.edges) || []).length;
+      const nextE = (view.payload.edges || []).length;
+      livePayload = Object.assign({}, livePayload || {}, view.payload);
+      if (nextN !== prevN || nextE !== prevE || centerTab === "graph") {
+        renderGraph(livePayload);
+        renderMinutes(livePayload);
+        renderObjections();
+        renderQuestions();
+      }
+    }
+  } catch {}
+}
+
 function renderGraph(payload){
   $("framework-title").textContent = meetingTitle();
   const nodes = (payload && payload.nodes) || [];
   const edges = (payload && payload.edges) || [];
+  const gcBadge = $("graph-count");
+  if (gcBadge) {
+    gcBadge.textContent = String(nodes.length);
+    gcBadge.hidden = nodes.length === 0;
+  }
   const gc = ensureGraphCanvas();
   if (gc) {
     gc.render({ nodes, edges, title: meetingTitle() }, true);
@@ -1225,49 +1265,117 @@ async function copyText(text, label){
 
 function renderMinutes(payload){
   const el = $("minutes");
+  if (!el) return;
   const nodes = (payload && payload.nodes) || [];
   const turns = TranscriptUI.buildTurns(transcriptStore) || [];
-  if (!nodes.length && !turns.length){
-    el.innerHTML = '<div class="minutes-empty">对话开始后，这里会自动汇总时间线、结论要点与行动项。</div>';
+  const hasRecap = !!(liveRecap && Object.keys(liveRecap).length);
+  if (!nodes.length && !turns.length && !hasRecap){
+    el.innerHTML = '<div class="minutes-empty">对话开始后，这里会自动沉淀高层结论、客户诉求、行动项与时间线；会后可一键生成正式复盘纪要。</div>';
     return;
   }
-  const sec = (title, bodyHtml) => '<div class="min-block"><h3>' + escapeHtml(title) + "</h3>" + bodyHtml + "</div>";
+  const sec = (title, bodyHtml, extraCls = "") =>
+    `<section class="min-card ${extraCls}"><h3 class="min-card-h">${escapeHtml(title)}</h3>${bodyHtml}</section>`;
   let html = "";
-  // 时间线：最近的发言，一眼回放会议走向
-  if (turns.length){
-    const tl = turns.slice(-40).reverse().map(t => {
-      const who = t.speaker ? TranscriptUI.roleLabel(t.speaker, roles) : "未识别";
-      const text = String(t.text || "").replace(/\s+/g, " ");
-      const brief = text.length > 64 ? text.slice(0, 64) + "…" : text;
-      return '<li><span class="mt-time">' + escapeHtml(t.wall_ms ? TranscriptUI.fmtClock(t.wall_ms) : "") + "</span><b>" +
-        escapeHtml(who) + "</b><span class=\"mt-text\">" + escapeHtml(brief) + "</span></li>";
-    }).join("");
-    html += sec("时间线 · 最近 " + Math.min(40, turns.length) + " 句", '<ul class="mt-list">' + tl + "</ul>");
+
+  // 顶部快捷操作栏
+  html += `<div class="min-toolbar">
+    <div class="min-meta-pills">
+      <span class="min-pill">${escapeHtml(meetingTitle() || "当前会议")}</span>
+      ${turns.length ? `<span class="min-pill muted">${turns.length} 句发言</span>` : ""}
+      ${nodes.length ? `<span class="min-pill muted">${nodes.length} 个业务节点</span>` : ""}
+    </div>
+    <div class="min-tool-acts">
+      <button type="button" class="btn-ghost btn-mini" id="btn-min-recap">${hasRecap ? "重新生成复盘" : "生成正式复盘"}</button>
+      ${hasRecap ? '<button type="button" class="btn-ghost btn-mini" id="btn-min-copy-md">复制纪要</button>' : ""}
+    </div>
+  </div>`;
+
+  // 1. 高层总结（正式复盘优先）
+  if (hasRecap && liveRecap.executive_summary && liveRecap.executive_summary.length){
+    html += sec("高层总结", '<ul class="min-ul">' + liveRecap.executive_summary.map(s => `<li>${escapeHtml(s)}</li>`).join("") + "</ul>", "min-card-accent");
   }
-  // 结论：图谱节点按阶段分组
+
+  // 2. 客户核心诉求
+  if (hasRecap && liveRecap.customer_needs && liveRecap.customer_needs.length){
+    html += sec("客户核心诉求", '<ul class="min-ul">' + liveRecap.customer_needs.map(s => `<li>${escapeHtml(s)}</li>`).join("") + "</ul>");
+  }
+
+  // 3. 关键异议与回应
+  if (hasRecap && liveRecap.objections_and_answers && liveRecap.objections_and_answers.length){
+    html += sec("关键异议与现场回应", liveRecap.objections_and_answers.map(o =>
+      `<div class="min-qa">
+        <div class="min-qa-q"><span class="min-tag warn">异议</span><span>${escapeHtml(o.objection || "")}</span></div>
+        <div class="min-qa-a"><span class="min-tag ok">回应</span><span>${escapeHtml(o.answer || "")}</span></div>
+      </div>`).join(""));
+  }
+
+  // 4. 行动项 & 口头承诺
+  if (hasRecap && Array.isArray(liveRecap.action_items) && liveRecap.action_items.length){
+    html += sec("行动项（Action Items）", '<ul class="min-action-list">' + liveRecap.action_items.map(a => {
+      const badges = [a.owner ? `<span class="min-chip">${escapeHtml(a.owner)}</span>` : "", a.due_hint ? `<span class="min-chip muted">${escapeHtml(a.due_hint)}</span>` : ""].filter(Boolean).join("");
+      return `<li><span class="min-act-txt">${escapeHtml(a.task || "")}</span>${badges ? `<span class="min-act-meta">${badges}</span>` : ""}</li>`;
+    }).join("") + "</ul>");
+  }
+  if (hasRecap && liveRecap.commitments && liveRecap.commitments.length){
+    html += sec("已口头承诺（发出前请核实）", '<ul class="min-ul min-commit-ul">' + liveRecap.commitments.map(s => `<li>${escapeHtml(s)}</li>`).join("") + "</ul>");
+  }
+
+  // 5. 跟进话术（一键复制）
+  if (hasRecap && liveRecap.followup_message){
+    html += sec("会后跟进话术", `<div class="min-follow-box">
+      <p class="min-follow-txt">${escapeHtml(liveRecap.followup_message)}</p>
+      <button type="button" class="btn-ghost btn-mini" id="btn-min-copy-follow">复制跟进话术</button>
+    </div>`);
+  }
+
+  // 6. 图谱要点（无复盘时作核心结论，有复盘时作结构化补充）
   if (nodes.length){
     const groups = {};
     nodes.forEach(n => {
       const key = KIND_LABEL[n.kind] || n.kind || "其他";
       (groups[key] = groups[key] || []).push(n);
     });
-    html += sec("结论 · 图谱要点", Object.keys(groups).map(key =>
-      '<div class="min-group"><b>' + escapeHtml(key) + "</b><ul>" +
-      groups[key].map(n => "<li><b>" + escapeHtml(n.label) + "</b>" + (n.body ? " — " + escapeHtml(n.body) : "") + "</li>").join("") +
+    html += sec(hasRecap ? "业务图谱要点" : "实时结论 · 业务要点", Object.keys(groups).map(key =>
+      `<div class="min-group"><span class="min-group-tag">${escapeHtml(key)}</span><ul class="min-ul">` +
+      groups[key].map(n => `<li><b>${escapeHtml(n.label)}</b>${n.body ? " — " + escapeHtml(n.body) : ""}</li>`).join("") +
       "</ul></div>").join(""));
   }
-  // 行动项：正式复盘生成过则直接复用；否则用已问/待问清单顶上
-  if (liveRecap && Array.isArray(liveRecap.action_items) && liveRecap.action_items.length){
-    html += sec("Action Items · 来自复盘", "<ul>" + liveRecap.action_items.map(a =>
-      "<li>" + escapeHtml(a.task || "") + ((a.owner || a.due_hint) ? "（" + escapeHtml([a.owner, a.due_hint].filter(Boolean).join(" · ")) + "）" : "") + "</li>").join("") + "</ul>");
-  } else {
+
+  // 7. 追问清单（无复盘行动项时补充展示）
+  if (!(hasRecap && liveRecap.action_items && liveRecap.action_items.length)){
     const qs = ((payload && payload.next_questions) || []).map(questionText).filter(Boolean);
     if (qs.length){
-      html += sec("追问清单（已问会打勾）", "<ul>" + qs.map(q =>
-        "<li>" + (askedQuestions.has(q) ? "✓ " : "") + escapeHtml(q) + "</li>").join("") + "</ul>");
+      html += sec("建议追问（已问自动打勾）", '<ul class="min-ul">' + qs.map(q =>
+        `<li>${askedQuestions.has(q) ? "✓ " : ""}${escapeHtml(q)}</li>`).join("") + "</ul>");
     }
   }
+
+  // 8. 发言时间线折叠在最下方，不喧宾夺主
+  if (turns.length){
+    const recent = turns.slice(-25).reverse();
+    const tl = recent.map(t => {
+      const who = t.speaker ? TranscriptUI.roleLabel(t.speaker, roles) : "未识别";
+      const text = String(t.text || "").replace(/\s+/g, " ");
+      const brief = text.length > 72 ? text.slice(0, 72) + "…" : text;
+      return `<li><span class="mt-time">${escapeHtml(t.wall_ms ? TranscriptUI.fmtClock(t.wall_ms) : "")}</span><b>${escapeHtml(who)}</b><span class="mt-text">${escapeHtml(brief)}</span></li>`;
+    }).join("");
+    html += `<details class="min-card min-timeline-fold" ${hasRecap ? "" : "open"}>
+      <summary class="min-card-h">发言时间线 · 最近 ${recent.length} 句</summary>
+      <ul class="mt-list">${tl}</ul>
+    </details>`;
+  }
+
   el.innerHTML = html;
+  const recapBtn = $("btn-min-recap");
+  if (recapBtn) recapBtn.addEventListener("click", generateRecap);
+  const copyMdBtn = $("btn-min-copy-md");
+  if (copyMdBtn) copyMdBtn.addEventListener("click", () => {
+    if (liveRecap) copyText(recapMarkdown(liveRecap), "已复制完整纪要 Markdown");
+  });
+  const copyFollowBtn = $("btn-min-copy-follow");
+  if (copyFollowBtn) copyFollowBtn.addEventListener("click", () => {
+    if (liveRecap && liveRecap.followup_message) copyText(liveRecap.followup_message, "已复制跟进话术");
+  });
 }
 
 // Suggested follow-up questions live in a always-visible rail on top of the
@@ -1513,6 +1621,14 @@ function applyCenterTab(){
   });
   if ($("view-answer")) $("view-answer").hidden = centerTab !== "answer";
   if ($("view-graph")) $("view-graph").hidden = centerTab !== "graph";
+  if (centerTab === "graph") {
+    syncSessionWorkspaceQuietly();
+    requestAnimationFrame(() => {
+      const gc = ensureGraphCanvas();
+      if (gc && typeof gc.resize === "function") gc.resize();
+      if (livePayload) renderGraph(livePayload);
+    });
+  }
   if (centerTab === "graph" && graphCanvas) {
     requestAnimationFrame(() => graphCanvas.fitToView());
   }
@@ -1672,7 +1788,39 @@ function updateRoleHint(){
   el.hidden = roleHintDismissed || !(running && unlabelled && enoughContent);
 }
 
+function syncSidebarActive(){
+  document.querySelectorAll("#sb-meetings .sb-item").forEach(btn => {
+    btn.classList.toggle("active", !!(sessionId && btn.dataset.id === sessionId));
+  });
+}
+
+function resetToFreshWorkspace(){
+  clearTimeout(graphSyncTimer);
+  sessionId = null;
+  sessionTitle = "";
+  livePayload = null;
+  answerCards = [];
+  routingStats = { filtered: 0, archived: 0, answered: 0 };
+  liveRecap = null;
+  recapDismissed = false;
+  pendingTurns = [];
+  modelInflight = false;
+  streamingCard = null;
+  expandedCards.clear();
+  cardAltIdx.clear();
+  transcriptStore = TranscriptUI.createStore();
+  Object.keys(roles).forEach(k => delete roles[k]);
+  speakersMeta = new Map();
+  if ($("recap-bar")) $("recap-bar").hidden = true;
+  render();
+  syncSidebarActive();
+  setLiveState("就绪");
+}
+
 function applySessionView(view, { fromHistory=false }={}){
+  clearTimeout(graphSyncTimer);
+  pendingTurns = [];
+  modelInflight = false;
   sessionId = view.id;
   loadAsked();
   if (Array.isArray(view.asked_questions)) {
@@ -1706,8 +1854,11 @@ function applySessionView(view, { fromHistory=false }={}){
   if ($("brief-goal")) $("brief-goal").value = view.brief_goal || "";
   setBriefMode(false);
   render();
+  syncSidebarActive();
+  maybeShowRecapBar();
+  if ($("answer-scroll")) $("answer-scroll").scrollTop = 0;
   if (fromHistory) {
-    setLiveState("已载入历史会议");
+    setLiveState("已载入历史会议 · 可点右上角「继续聆听」接续录音");
   }
 }
 
@@ -1972,6 +2123,8 @@ async function startListening(){
   muteNode.connect(audioCtx.destination);
   running = true;
   muted = false;
+  recapDismissed = false;
+  if ($("recap-bar")) $("recap-bar").hidden = true;
   pausedAt = 0;
   pausedTotalMs = 0;
   recStartedAt = Date.now();
@@ -1983,8 +2136,11 @@ async function startListening(){
   render();
   connectSpeech();
   try {
+    const resumingExisting = !!sessionId && TranscriptUI.snapshotSegments(transcriptStore).length > 0;
     await ensureSession();
     await resumeIfNeeded();
+    if (resumingExisting) showToast("已接续当前会议继续聆听，原有记录完整保留");
+    loadRecentHistory();
   } catch (err) {
     setLiveState("模型会话未能开始：" + err.message, "warn");
   }
@@ -2122,6 +2278,11 @@ function syncVoiceprintsState(items){
   if (lbl) lbl.textContent = list.length ? ("声纹库 (" + list.length + ")") : "声纹注册";
   const hint = $("vp-me-hint");
   if (hint) hint.textContent = hasMe ? "已持久化锁定你的声纹（ERes2NetV2），换设备登录也自动生效。" : "仅保存 192 维声纹特征向量，不保存原始录音。";
+  const meBadge = $("vp-me-badge");
+  if (meBadge) {
+    meBadge.textContent = hasMe ? "已锁定" : "未录入";
+    meBadge.classList.toggle("on", hasMe);
+  }
 }
 
 function fmtVpTime(ts){
@@ -2146,21 +2307,22 @@ async function loadVoiceprints(){
     const items = (data && data.items) || [];
     const recent = (data && data.recent) || [];
     syncVoiceprintsState(items);
+    if ($("vp-saved-count")) $("vp-saved-count").textContent = String(items.length);
+    if ($("vp-recent-count")) $("vp-recent-count").textContent = String(recent.length);
     if (el){
       if (!items.length){
-        el.innerHTML = '<div class="hist-empty">还没有已保存的声纹。可在上方直接录制自己或他人，或从下方近期会话声音中一键登记。</div>';
+        el.innerHTML = '<div class="vp-empty">还没有已保存的声纹。可在上方直接录制自己或他人，或从下方近期会话声音中一键登记。</div>';
       } else {
         el.innerHTML = items.map(p => {
           const roleTag = p.is_me ? "我" : p.shared ? "我方同事·共享" : (p.role === "me" ? "我方同事" : "客户");
-          return `<div class="kb-item">
-            <div class="kb-meta">
-              <span class="kb-cat">${escapeHtml(roleTag)}</span>
-              <span class="ht">${escapeHtml(p.name)}</span>
-              <span class="kb-chunks">融合 ${p.samples || 1} 句</span>
+          const roleCls = p.is_me ? "vp-role-me" : p.shared ? "vp-role-team" : (p.role === "me" ? "vp-role-team" : "vp-role-client");
+          return `<div class="vp-row">
+            <div class="vp-row-main">
+              <span class="vp-role-tag ${roleCls}">${escapeHtml(roleTag)}</span>
+              <span class="vp-row-name">${escapeHtml(p.name)}</span>
+              <span class="vp-row-meta">融合 ${p.samples || 1} 句</span>
             </div>
-            <div class="kb-acts">
-              <button type="button" data-vp-del="${escapeHtml(p.id)}">删除</button>
-            </div>
+            <button type="button" class="vp-del-btn" data-vp-del="${escapeHtml(p.id)}">删除</button>
           </div>`;
         }).join("");
         el.querySelectorAll("button[data-vp-del]").forEach(btn => {
@@ -2176,21 +2338,20 @@ async function loadVoiceprints(){
     }
     if (rel){
       if (!recent.length){
-        rel.innerHTML = '<div class="hist-empty">暂无待登记的历史声音。开会时未识别的说话人会自动汇总到这里，随时可补登记入库。</div>';
+        rel.innerHTML = '<div class="vp-empty">暂无待登记的历史声音。开会时未识别的说话人会自动汇总到这里，随时可补登记入库。</div>';
       } else {
         rel.innerHTML = recent.map(rc => {
           const t = fmtVpTime(rc.updated_at);
           const quote = rc.sample_text ? `「${escapeHtml(rc.sample_text)}」` : "（会话发言片段）";
-          return `<div class="kb-item vp-recent-item">
-            <div class="kb-meta">
-              <span class="kb-cat">${escapeHtml(t || "近期")}</span>
-              <span class="ht vp-recent-quote" title="${escapeHtml(rc.sample_text || "")}">${quote}</span>
-              <span class="kb-chunks">${rc.samples || 1} 句</span>
+          return `<div class="vp-recent-card">
+            <div class="vp-recent-top">
+              <span class="vp-recent-time">${escapeHtml(t || "近期会话")} · ${rc.samples || 1} 句</span>
+              <div class="vp-recent-acts">
+                <button type="button" class="vp-promote-btn" data-vp-promote="${escapeHtml(rc.id)}">登记声纹</button>
+                <button type="button" class="vp-del-btn" data-vp-dismiss="${escapeHtml(rc.id)}">忽略</button>
+              </div>
             </div>
-            <div class="kb-acts">
-              <button type="button" class="vp-promote-btn" data-vp-promote="${escapeHtml(rc.id)}">登记声纹</button>
-              <button type="button" data-vp-dismiss="${escapeHtml(rc.id)}">忽略</button>
-            </div>
+            <div class="vp-recent-quote" title="${escapeHtml(rc.sample_text || "")}">${quote}</div>
           </div>`;
         }).join("");
         rel.querySelectorAll("button[data-vp-promote]").forEach(btn => {
@@ -2512,13 +2673,18 @@ async function stopListening({ fromClose=false }={}){
   if (mb) mb.classList.remove("on");
   document.body.classList.remove("paused");
   // Update UI immediately (0ms) before async cleanup/network calls
-  if (wasRunning) setLiveState("已停止聆听，记录已保留");
+  if (wasRunning) {
+    recapDismissed = false;
+    setLiveState("会议已结束 · 记录已保存，可点「继续聆听」或「生成复盘」");
+  }
   maybeShowRecapBar();
   render();
   if (ctxToClose){ try { await ctxToClose.close(); } catch {} }
   if (sessionId){
     try { await api("POST", "/session/" + sessionId + "/stop", {}); } catch {}
     await pushSnapshot();
+    await loadRecentHistory();
+    syncSidebarActive();
   }
 }
 
@@ -2659,9 +2825,12 @@ async function generateRecap(){
   setModelStatus("正在生成正式复盘纪要…", "");
   try {
     const view = await api("POST", "/session/" + sessionId + "/recap", {});
-    renderRecap(view.recap || {});
+    liveRecap = (view && view.recap) || {};
+    renderRecap(liveRecap);
+    renderMinutes(livePayload);
     setModelStatus("", "");
     $("recap-bar").hidden = true;
+    pushSnapshot();
   } catch (err) {
     setModelStatus("复盘生成失败：" + (err.message || "失败"), "err");
   } finally {
@@ -3034,7 +3203,7 @@ function renderRecentHistory(items){
       if (!id) return;
       try {
         await api("DELETE", "/history/" + encodeURIComponent(id));
-        if (sessionId === id) { sessionId = null; }
+        if (sessionId === id) { resetToFreshWorkspace(); }
         showToast("已删除记录");
         loadRecentHistory();
       } catch (err) {
@@ -3087,7 +3256,16 @@ async function loadHistoryList(){
 }
 
 async function restoreHistory(id){
-  if (running) await stopListening();
+  if (!id) return;
+  if (sessionId === id && !running && TranscriptUI.snapshotSegments(transcriptStore).length) {
+    closeHistory();
+    syncSidebarActive();
+    return;
+  }
+  if (running) {
+    if (!window.confirm("当前正在聆听，切换会议将自动结束本次录音并保存记录，确定切换吗？")) return;
+    await stopListening();
+  }
   try {
     const view = await api("GET", "/history/" + encodeURIComponent(id));
     applySessionView(view, { fromHistory: true });
