@@ -276,3 +276,175 @@ def rename_profile(owner: str, pid: str, *, name: str | None = None, role: str |
                     _write_list(path, items)
                     return _public_view(p, scope=scope)
     return None
+
+
+# ---- Recent unidentified session speakers (retroactive enrollment) ---------
+
+MAX_RECENT_SPEAKERS = 24
+RECENT_MERGE_SIM = 0.72
+
+
+def _recent_file(owner: str) -> Path:
+    return USERS_DIR / f"{_owner_hash(owner)}_recent.json"
+
+
+def _recent_public(item: dict) -> dict:
+    return {
+        "id": item.get("id"),
+        "speaker_id": item.get("speaker_id") or "",
+        "sample_text": item.get("sample_text") or "",
+        "samples": int(item.get("samples") or 1),
+        "updated_at": item.get("updated_at") or 0,
+    }
+
+
+def record_recent_speaker(
+    owner: str,
+    *,
+    recent_id: str,
+    speaker_id: str,
+    embedding,
+    sample_text: str = "",
+    samples: int = 1,
+    model_tag: str = "",
+) -> None:
+    if not owner or not recent_id:
+        return
+    vec = _normalize(embedding)
+    if vec is None:
+        return
+    quote = (sample_text or "").strip().replace("\n", " ")[:48]
+    now = time.time()
+    path = _recent_file(owner)
+    with _lock:
+        items = _read_list(path)
+        target = None
+        for it in items:
+            if it.get("id") == recent_id:
+                target = it
+                break
+        if target is None:
+            # Merge with an existing recent speaker if same voice (cosine >= 0.72)
+            best_sim = 0.0
+            for it in items:
+                if model_tag and it.get("model") and it.get("model") != model_tag:
+                    continue
+                v2 = _normalize(it.get("embedding") or [])
+                if v2 is not None and v2.shape == vec.shape:
+                    sim = float(np.dot(vec, v2))
+                    if sim >= RECENT_MERGE_SIM and sim > best_sim:
+                        best_sim = sim
+                        target = it
+        if target is not None:
+            old_v = _normalize(target.get("embedding") or [])
+            if old_v is not None and old_v.shape == vec.shape:
+                fused = _normalize(old_v * 0.65 + vec * 0.35)
+                if fused is not None:
+                    vec = fused
+            target["embedding"] = [round(float(x), 6) for x in vec.tolist()]
+            target["samples"] = max(int(target.get("samples") or 1), int(samples or 1))
+            if quote and (len(quote) >= len(target.get("sample_text") or "") or len(target.get("sample_text") or "") < 8):
+                target["sample_text"] = quote
+            target["updated_at"] = now
+            target["model"] = model_tag or target.get("model") or ""
+        else:
+            items.append({
+                "id": recent_id,
+                "speaker_id": speaker_id,
+                "sample_text": quote,
+                "samples": max(1, int(samples or 1)),
+                "model": model_tag,
+                "embedding": [round(float(x), 6) for x in vec.tolist()],
+                "updated_at": now,
+            })
+        items.sort(key=lambda x: x.get("updated_at") or 0, reverse=True)
+        items = items[:MAX_RECENT_SPEAKERS]
+        _write_list(path, items)
+
+
+def list_recent_speakers(owner: str, *, model_tag: str = "") -> list[dict]:
+    if not owner:
+        return []
+    profiles = load_for_session(owner, model_tag=model_tag)
+    with _lock:
+        items = _read_list(_recent_file(owner))
+    out: list[dict] = []
+    for it in items:
+        if model_tag and it.get("model") and it.get("model") != model_tag:
+            continue
+        vec = _normalize(it.get("embedding") or [])
+        if vec is None:
+            continue
+        # Hide if this voice already matches a registered voiceprint
+        matched, _score = match_profile(profiles, vec)
+        if matched is not None:
+            continue
+        out.append(_recent_public(it))
+    out.sort(key=lambda x: x.get("updated_at") or 0, reverse=True)
+    return out
+
+
+def dismiss_recent_speaker(owner: str, recent_id: str) -> bool:
+    if not owner or not recent_id:
+        return False
+    path = _recent_file(owner)
+    with _lock:
+        items = _read_list(path)
+        kept = [it for it in items if it.get("id") != recent_id]
+        if len(kept) != len(items):
+            _write_list(path, kept)
+            return True
+    return False
+
+
+def promote_recent_speaker(
+    owner: str,
+    recent_id: str,
+    *,
+    name: str,
+    role: str = "client",
+    shared: bool = False,
+    model_tag: str = "",
+) -> dict | None:
+    if not owner or not recent_id:
+        return None
+    path = _recent_file(owner)
+    found = None
+    with _lock:
+        items = _read_list(path)
+        for it in items:
+            if it.get("id") == recent_id:
+                found = it
+                break
+    if not found:
+        return None
+    vec = _normalize(found.get("embedding") or [])
+    if vec is None:
+        return None
+    clean_name = (name or "").strip()[:24]
+    if not clean_name:
+        raise ValueError("姓名不能为空")
+    pid = "vp_me" if (role == "me" and clean_name == "我") else None
+    saved = upsert_profile(
+        owner,
+        name=clean_name,
+        role=role,
+        embedding=vec,
+        model_tag=model_tag or found.get("model") or "",
+        profile_id=pid,
+        shared=shared if pid != "vp_me" else False,
+    )
+    # Remove promoted item (and any near-duplicate recent entries)
+    with _lock:
+        items = _read_list(path)
+        kept = []
+        for it in items:
+            if it.get("id") == recent_id:
+                continue
+            v2 = _normalize(it.get("embedding") or [])
+            if v2 is not None and v2.shape == vec.shape and float(np.dot(vec, v2)) >= RECENT_MERGE_SIM:
+                continue
+            kept.append(it)
+        if len(kept) != len(items):
+            _write_list(path, kept)
+    return saved

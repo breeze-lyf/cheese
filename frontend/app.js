@@ -1580,7 +1580,7 @@ async function initUserMenu(){
   btn.addEventListener("click", (ev) => {
     ev.stopPropagation();
     if (!currentUser) {
-      window.location.href = "/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
+      window.location.href = LOGIN_NEXT;
       return;
     }
     const nextHidden = !pop.hidden;
@@ -1602,7 +1602,7 @@ async function initUserMenu(){
         if (k.startsWith("live-assist") && k !== "live-assist-mic") localStorage.removeItem(k);
       });
     } catch {}
-    window.location.href = "/login?next=" + encodeURIComponent("/p/live-assist-next/");
+    window.location.href = LOGIN_NEXT;
   };
   const swBtn = $("btn-switch-account");
   const outBtn = $("btn-logout");
@@ -2056,41 +2056,88 @@ function syncVoiceprintsState(items){
   if (hint) hint.textContent = hasMe ? "已持久化锁定你的声纹（ERes2NetV2），换设备登录也自动生效。" : "仅保存 192 维声纹特征向量，不保存原始录音。";
 }
 
+function fmtVpTime(ts){
+  if (!ts) return "";
+  try {
+    const d = new Date(ts * 1000);
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    return `${mm}/${dd} ${hh}:${mi}`;
+  } catch { return ""; }
+}
+
 async function loadVoiceprints(){
   const el = $("vp-list");
+  const rel = $("vp-recent-list");
   try {
     const r = await fetch(SPEECH_HTTP + "/voiceprints", { credentials: "include", cache: "no-store" });
     if (!r.ok) return;
     const data = await r.json();
     const items = (data && data.items) || [];
+    const recent = (data && data.recent) || [];
     syncVoiceprintsState(items);
-    if (!el) return;
-    if (!items.length){
-      el.innerHTML = '<div class="hist-empty">还没有已保存的声纹。点击上方「录制 3 秒」记住自己，或在开会时悬停发言气泡点「记住声纹」记住常用同事/客户。</div>';
-      return;
+    if (el){
+      if (!items.length){
+        el.innerHTML = '<div class="hist-empty">还没有已保存的声纹。可在上方直接录制自己或他人，或从下方近期会话声音中一键登记。</div>';
+      } else {
+        el.innerHTML = items.map(p => {
+          const roleTag = p.is_me ? "我" : p.shared ? "我方同事·共享" : (p.role === "me" ? "我方同事" : "客户");
+          return `<div class="kb-item">
+            <div class="kb-meta">
+              <span class="kb-cat">${escapeHtml(roleTag)}</span>
+              <span class="ht">${escapeHtml(p.name)}</span>
+              <span class="kb-chunks">融合 ${p.samples || 1} 句</span>
+            </div>
+            <div class="kb-acts">
+              <button type="button" data-vp-del="${escapeHtml(p.id)}">删除</button>
+            </div>
+          </div>`;
+        }).join("");
+        el.querySelectorAll("button[data-vp-del]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            try {
+              await fetch(SPEECH_HTTP + "/voiceprints/" + encodeURIComponent(btn.dataset.vpDel), { method: "DELETE", credentials: "include" });
+              showToast("已删除该声纹");
+              loadVoiceprints();
+            } catch (e) { showToast("删除失败"); }
+          });
+        });
+      }
     }
-    el.innerHTML = items.map(p => {
-      const roleTag = p.is_me ? "我" : p.shared ? "我方同事·共享" : (p.role === "me" ? "我方同事" : "客户");
-      return `<div class="kb-item">
-        <div class="kb-meta">
-          <span class="kb-cat">${escapeHtml(roleTag)}</span>
-          <span class="ht">${escapeHtml(p.name)}</span>
-          <span class="kb-chunks">融合 ${p.samples || 1} 句</span>
-        </div>
-        <div class="kb-acts">
-          <button type="button" data-vp-del="${escapeHtml(p.id)}">删除</button>
-        </div>
-      </div>`;
-    }).join("");
-    el.querySelectorAll("button[data-vp-del]").forEach(btn => {
-      btn.addEventListener("click", async () => {
-        try {
-          await fetch(SPEECH_HTTP + "/voiceprints/" + encodeURIComponent(btn.dataset.vpDel), { method: "DELETE", credentials: "include" });
-          showToast("已删除该声纹");
-          loadVoiceprints();
-        } catch (e) { showToast("删除失败"); }
-      });
-    });
+    if (rel){
+      if (!recent.length){
+        rel.innerHTML = '<div class="hist-empty">暂无待登记的历史声音。开会时未识别的说话人会自动汇总到这里，随时可补登记入库。</div>';
+      } else {
+        rel.innerHTML = recent.map(rc => {
+          const t = fmtVpTime(rc.updated_at);
+          const quote = rc.sample_text ? `「${escapeHtml(rc.sample_text)}」` : "（会话发言片段）";
+          return `<div class="kb-item vp-recent-item">
+            <div class="kb-meta">
+              <span class="kb-cat">${escapeHtml(t || "近期")}</span>
+              <span class="ht vp-recent-quote" title="${escapeHtml(rc.sample_text || "")}">${quote}</span>
+              <span class="kb-chunks">${rc.samples || 1} 句</span>
+            </div>
+            <div class="kb-acts">
+              <button type="button" class="vp-promote-btn" data-vp-promote="${escapeHtml(rc.id)}">登记声纹</button>
+              <button type="button" data-vp-dismiss="${escapeHtml(rc.id)}">忽略</button>
+            </div>
+          </div>`;
+        }).join("");
+        rel.querySelectorAll("button[data-vp-promote]").forEach(btn => {
+          btn.addEventListener("click", () => openRecentPromoteModal(btn.dataset.vpPromote));
+        });
+        rel.querySelectorAll("button[data-vp-dismiss]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            try {
+              await fetch(SPEECH_HTTP + "/voiceprints/recent/" + encodeURIComponent(btn.dataset.vpDismiss), { method: "DELETE", credentials: "include" });
+              loadVoiceprints();
+            } catch {}
+          });
+        });
+      }
+    }
   } catch {}
 }
 
@@ -2108,14 +2155,28 @@ function closeVpPanel(){
 }
 
 let vpTagTargetSpk = "";
+let vpTagTargetRecent = "";
 let vpTagKind = "colleague";
+
+function openRecentPromoteModal(recentId){
+  const modal = $("vp-tag-modal");
+  const nameInp = $("vp-tag-name");
+  if (!modal || !nameInp || !recentId) return;
+  vpTagTargetSpk = "";
+  vpTagTargetRecent = recentId;
+  vpTagKind = "client";
+  modal.querySelectorAll(".vp-kind").forEach(b => b.classList.toggle("on", b.dataset.kind === vpTagKind));
+  nameInp.value = "";
+  modal.hidden = false;
+  nameInp.focus();
+}
 
 function initVpTagModal(){
   const modal = $("vp-tag-modal");
   const form = $("vp-tag-form");
   const nameInp = $("vp-tag-name");
   if (!modal || !form) return;
-  const close = () => { modal.hidden = true; vpTagTargetSpk = ""; };
+  const close = () => { modal.hidden = true; vpTagTargetSpk = ""; vpTagTargetRecent = ""; };
   if ($("btn-vptag-close")) $("btn-vptag-close").addEventListener("click", close);
   if ($("btn-vptag-cancel")) $("btn-vptag-cancel").addEventListener("click", close);
   modal.querySelectorAll(".vp-kind").forEach(btn => {
@@ -2130,17 +2191,40 @@ function initVpTagModal(){
       }
     });
   });
-  form.addEventListener("submit", (ev) => {
+  form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
+    const name = (nameInp && nameInp.value || "").trim();
+    if (!name) return;
+    const role = (vpTagKind === "colleague" || vpTagKind === "me") ? "me" : "client";
+    const shared = vpTagKind === "colleague";
+    if (vpTagTargetRecent) {
+      const rid = vpTagTargetRecent;
+      close();
+      try {
+        const r = await fetch(SPEECH_HTTP + "/voiceprints/promote", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: rid, name, role, shared }),
+        });
+        const data = await r.json().catch(() => ({}));
+        if (r.ok && data.ok) {
+          showToast(`已将「${name}」登记到声纹库，下次开会自动识别`);
+          loadVoiceprints();
+        } else {
+          showToast("登记失败：" + (data.error || "请重试"));
+        }
+      } catch {
+        showToast("登记失败，请稍后重试");
+      }
+      return;
+    }
     if (!ws || ws.readyState !== 1) {
-      showToast("请在实时开会聆听过程中标注并记住声纹");
+      showToast("当前未在实时开会，请从声纹库下方「近期会话出现的声音」中补登记");
       close();
       return;
     }
-    const name = (nameInp && nameInp.value || "").trim();
-    if (!name || !vpTagTargetSpk) return;
-    const role = (vpTagKind === "colleague" || vpTagKind === "me") ? "me" : "client";
-    const shared = vpTagKind === "colleague";
+    if (!vpTagTargetSpk) return;
     ws.send(JSON.stringify({
       type: "save_speaker",
       speaker_id: vpTagTargetSpk,
@@ -2154,12 +2238,14 @@ function initVpTagModal(){
 
 function rememberSpeaker(spkId){
   if (!ws || ws.readyState !== 1) {
-    showToast("请在实时聆听过程中点「记住声纹」，以便提取当前声纹质心");
+    openVpPanel();
+    showToast("可在声纹库下方「近期会话出现的声音」里补登记声纹");
     return;
   }
   const modal = $("vp-tag-modal");
   const nameInp = $("vp-tag-name");
   if (!modal || !nameInp) return;
+  vpTagTargetRecent = "";
   vpTagTargetSpk = spkId;
   vpTagKind = roles[spkId] === "me" ? "colleague" : "client";
   modal.querySelectorAll(".vp-kind").forEach(b => b.classList.toggle("on", b.dataset.kind === vpTagKind));
@@ -2169,23 +2255,22 @@ function rememberSpeaker(spkId){
   nameInp.select();
 }
 
-// Pre-meeting voiceprint: 3 seconds of my own voice locks "me" forever in
-// this meeting — my sentences land on the right without manual role picks.
-async function enrollMe(){
-  if (running){ showToast("会议中无需重复注册，可直接悬停气泡点「记住声纹」"); return; }
+async function enrollVoiceprint({ name="我", role="me", shared=false, triggerBtn=null, hintEl=null, isSelf=true }={}){
+  if (running){ showToast("会议中无需单独录制，可直接悬停发言气泡点「记住声纹」"); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
     showToast("当前浏览器不支持麦克风");
     return;
   }
   const btn = $("btn-enroll");
   const lbl = $("btn-enroll-label");
-  const vpBtn = $("btn-vp-enroll-me");
-  const vpHint = $("vp-me-hint");
+  const vpBtn = triggerBtn || $("btn-vp-enroll-me");
+  const vpHint = hintEl || $("vp-me-hint");
+  const origBtnText = vpBtn ? vpBtn.textContent : "录制 3 秒";
   if (btn) btn.disabled = true;
   if (vpBtn) { vpBtn.disabled = true; vpBtn.textContent = "准备麦克风…"; }
-  if (vpHint) vpHint.textContent = "请允许麦克风权限，并用平时开会的音量自然说 3 秒话…";
-  if (lbl) lbl.textContent = "正在听 3 秒…";
-  setLiveState("请用平时开会的音量自然说 3 秒话…");
+  if (vpHint) vpHint.textContent = isSelf ? "请允许麦克风权限，并用平时开会的音量自然说 3 秒话…" : `正在为「${name}」录音，请让对方说 3 秒话或播放对方语音…`;
+  if (isSelf && lbl) lbl.textContent = "正在听 3 秒…";
+  setLiveState(isSelf ? "请用平时开会的音量自然说 3 秒话…" : `正在录入「${name}」的声纹（3 秒）…`);
   const proto = location.protocol === "https:" ? "wss" : "ws";
   let ews = null, ectx = null, emedia = null, eworklet = null, emute = null, eleft = new Float32Array(0);
   let cdTimer = 0, commitTimer = 0;
@@ -2198,7 +2283,7 @@ async function enrollMe(){
     if (emedia) emedia.getTracks().forEach(t => t.stop());
     if (ews){ try { ews.close(); } catch {} }
     if (btn) btn.disabled = false;
-    if (vpBtn) { vpBtn.disabled = false; vpBtn.textContent = "录制 3 秒"; }
+    if (vpBtn) { vpBtn.disabled = false; vpBtn.textContent = origBtnText; }
   };
   try {
     const enrollMic = ($("mic-select") && $("mic-select").value) || savedMicId() || "";
@@ -2256,7 +2341,7 @@ async function enrollMe(){
           ews.send(floatTo16(eleft).buffer);
           eleft = new Float32Array(0);
         }
-        ews.send(JSON.stringify({ type: "enroll_commit" }));
+        ews.send(JSON.stringify({ type: "enroll_commit", name, role, shared }));
       }
     }, 3300);
 
@@ -2269,12 +2354,17 @@ async function enrollMe(){
       setTimeout(() => reject(new Error("注册超时，请检查麦克风权限后重试")), 12000);
     });
     if (result.type === "enroll_ok"){
-      roles["spk_me"] = "me";
-      speakerNames["spk_me"] = "我";
-      scheduleSnapshot();
+      if (isSelf) {
+        roles["spk_me"] = "me";
+        speakerNames["spk_me"] = "我";
+        scheduleSnapshot();
+      } else if ($("vp-other-name")) {
+        $("vp-other-name").value = "";
+        if (vpHint) vpHint.textContent = `已录入「${name}」的声纹，下次开会自动识别。`;
+      }
       loadVoiceprints();
-      showToast("已永久记住你的声纹（ERes2NetV2），下次开会自动生效");
-      setLiveState("已记住你的声音，开会时你的发言将自动标为「我」。", "ok");
+      showToast(isSelf ? "已永久记住你的声纹（ERes2NetV2），下次开会自动生效" : `已录入「${name}」的声纹（ERes2NetV2）`);
+      setLiveState(isSelf ? "已记住你的声音，开会时你的发言将自动标为「我」。" : `已记住「${name}」的声音。`, "ok");
     } else {
       const msg = result.message || "请靠近麦克风多说两句重试";
       if (vpHint) vpHint.textContent = "未成功：" + msg;
@@ -2289,6 +2379,25 @@ async function enrollMe(){
   } finally {
     await cleanup();
   }
+}
+
+function enrollMe(){
+  return enrollVoiceprint({ name: "我", role: "me", shared: false, triggerBtn: $("btn-vp-enroll-me"), hintEl: $("vp-me-hint"), isSelf: true });
+}
+
+function enrollOther(){
+  const nameInp = $("vp-other-name");
+  const kindSel = $("vp-other-kind");
+  const name = (nameInp && nameInp.value || "").trim();
+  if (!name){
+    showToast("请先输入对方姓名或称呼");
+    if (nameInp) nameInp.focus();
+    return;
+  }
+  const kind = (kindSel && kindSel.value) || "colleague";
+  const role = kind === "colleague" ? "me" : "client";
+  const shared = kind === "colleague";
+  return enrollVoiceprint({ name, role, shared, triggerBtn: $("btn-vp-enroll-other"), hintEl: $("vp-other-hint"), isSelf: false });
 }
 
 async function stopListening({ fromClose=false }={}){
@@ -3067,6 +3176,7 @@ function bindControls(){
   bindOne("btn-enroll", "click", openVpPanel, "打开声纹库");
   if ($("btn-vp-close")) bindOne("btn-vp-close", "click", closeVpPanel, "关闭声纹库");
   if ($("btn-vp-enroll-me")) bindOne("btn-vp-enroll-me", "click", enrollMe, "录制我的声纹");
+  if ($("btn-vp-enroll-other")) bindOne("btn-vp-enroll-other", "click", enrollOther, "录制他人声纹");
   loadVoiceprints();
   bindOne("mic-select", "change", () => switchMic($("mic-select").value), "切换麦克风");
   if ($("capture-system-check")){

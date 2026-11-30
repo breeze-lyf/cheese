@@ -349,8 +349,26 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
         model_tag = ENGINE.info.embedding_name if (ENGINE and ENGINE.info) else ""
         if method == "GET" and route == "/voiceprints":
             items = voiceprints.list_profiles(owner, model_tag=model_tag)
-            body = json.dumps({"ok": True, "items": items, "model": model_tag}, ensure_ascii=False).encode()
+            recent = voiceprints.list_recent_speakers(owner, model_tag=model_tag)
+            body = json.dumps({"ok": True, "items": items, "recent": recent, "model": model_tag}, ensure_ascii=False).encode()
             writer.write(_http_response(200, "OK", body, "application/json; charset=utf-8"))
+        elif method == "POST" and route == "/voiceprints/promote":
+            try:
+                raw = await _read_full_body(reader, headers, _rest)
+                data = json.loads(raw.decode("utf-8"))
+                saved = voiceprints.promote_recent_speaker(
+                    owner,
+                    str(data.get("id") or ""),
+                    name=str(data.get("name") or ""),
+                    role=str(data.get("role") or "client"),
+                    shared=bool(data.get("shared", False)),
+                    model_tag=model_tag,
+                )
+                body = json.dumps({"ok": bool(saved), "profile": saved}, ensure_ascii=False).encode()
+                writer.write(_http_response(200 if saved else 404, "OK" if saved else "Not Found", body, "application/json; charset=utf-8"))
+            except Exception as exc:
+                body = json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode()
+                writer.write(_http_response(400, "Bad Request", body, "application/json; charset=utf-8"))
         elif method == "POST" and route == "/voiceprints/rename":
             try:
                 raw = await _read_full_body(reader, headers, _rest)
@@ -366,6 +384,11 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
             except Exception as exc:
                 body = json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode()
                 writer.write(_http_response(400, "Bad Request", body, "application/json; charset=utf-8"))
+        elif method == "DELETE" and route.startswith("/voiceprints/recent/"):
+            rid = route.split("/", 3)[3]
+            ok = voiceprints.dismiss_recent_speaker(owner, rid)
+            body = json.dumps({"ok": ok}, ensure_ascii=False).encode()
+            writer.write(_http_response(200 if ok else 404, "OK" if ok else "Not Found", body, "application/json; charset=utf-8"))
         elif method == "DELETE" and route.startswith("/voiceprints/"):
             pid = route.split("/", 2)[2]
             ok = voiceprints.delete_profile(owner, pid)
@@ -528,10 +551,18 @@ async def handle_ws(ws: WebSocket, headers: dict[str, str], query: dict[str, lis
                     else:
                         await ws.send_json({"type": "config_ok", "sample_rate": SAMPLE_RATE, "encoding": enc})
                     continue
-                if typ in ("enroll_start", "enroll_commit", "enroll_cancel"):
+                if typ == "enroll_commit":
+                    result = await asyncio.to_thread(
+                        session.enroll_commit,
+                        str(data.get("name") or "我"),
+                        str(data.get("role") or "me"),
+                        bool(data.get("shared", False)),
+                    )
+                    await ws.send_json(result)
+                    continue
+                if typ in ("enroll_start", "enroll_cancel"):
                     fn = {
                         "enroll_start": session.enroll_start,
-                        "enroll_commit": session.enroll_commit,
                         "enroll_cancel": session.enroll_cancel,
                     }[typ]
                     result = await asyncio.to_thread(fn)

@@ -6,6 +6,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -375,6 +376,8 @@ class StreamSession:
         me_prof = next((p for p in self._vp_profiles if p["id"] == "vp_me"), None)
         if me_prof is not None:
             self.me_embedding = me_prof["vec"]
+        self._session_tag = uuid.uuid4().hex[:8]
+        self._recent_quotes: dict[str, str] = {}
         self._vad = engine.create_vad()
 
     def reload_voiceprints(self) -> list[dict]:
@@ -411,6 +414,7 @@ class StreamSession:
                 shared=shared if pid != "vp_me" else False,
             )
             self.reload_voiceprints()
+            voiceprints.dismiss_recent_speaker(self.owner, f"rec_{self._session_tag}_{speaker_id}")
             return {"type": "speaker_saved", "speaker_id": speaker_id, "profile": saved}
         except Exception as exc:
             return {"type": "speaker_save_fail", "message": str(exc)}
@@ -428,7 +432,7 @@ class StreamSession:
         self._enroll_samples = 0
         return {"type": "enroll_cancelled"}
 
-    def enroll_commit(self) -> dict:
+    def enroll_commit(self, name: str = "我", role: str = "me", shared: bool = False) -> dict:
         self._enroll_active = False
         if self._enroll_samples < ENROLL_MIN_S * SAMPLE_RATE:
             self._enroll_buf = []
@@ -440,18 +444,22 @@ class StreamSession:
         emb = self._embed(audio)
         if emb is None:
             return {"type": "enroll_fail", "message": "没能从注册音频里提取声纹，请靠近麦克风重试"}
-        self.me_embedding = emb
+        clean_name = (name or "我").strip()[:24] or "我"
+        clean_role = "me" if role == "me" else "client"
+        is_self = (clean_role == "me" and clean_name == "我")
+        if is_self:
+            self.me_embedding = emb
         saved = None
         if self.owner:
             try:
                 saved = voiceprints.upsert_profile(
                     self.owner,
-                    name="我",
-                    role="me",
+                    name=clean_name,
+                    role=clean_role,
                     embedding=emb,
                     model_tag=self._model_tag,
-                    profile_id="vp_me",
-                    shared=False,
+                    profile_id="vp_me" if is_self else None,
+                    shared=bool(shared) if not is_self else False,
                 )
                 self.reload_voiceprints()
             except Exception:
@@ -661,6 +669,28 @@ class StreamSession:
                 events[-1]["text_raw"] = text
                 events[-1]["text"] = punct
         events.extend(reattrs)
+
+        # Persist unidentified session speaker centroids so they can be registered later in Voiceprint Library
+        if self.owner and speaker_id.startswith("spk_") and speaker_id != "spk_me":
+            final_text = events[-len(reattrs) - 1].get("text") or text
+            prev_q = self._recent_quotes.get(speaker_id, "")
+            if final_text and (len(final_text) >= len(prev_q) or len(prev_q) < 8):
+                self._recent_quotes[speaker_id] = final_text[:48]
+            for sid, centroid, cnt in self.cluster.centroids:
+                if sid == speaker_id:
+                    try:
+                        voiceprints.record_recent_speaker(
+                            self.owner,
+                            recent_id=f"rec_{self._session_tag}_{speaker_id}",
+                            speaker_id=speaker_id,
+                            embedding=centroid,
+                            sample_text=self._recent_quotes.get(speaker_id, ""),
+                            samples=cnt,
+                            model_tag=self._model_tag,
+                        )
+                    except Exception:
+                        pass
+                    break
 
         self._reset_stream_state()
         return events

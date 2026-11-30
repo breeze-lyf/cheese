@@ -1668,3 +1668,12 @@ body.listening .wave-bar.rms-live { animation: none !important; transition: heig
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Voiceprint Library: enroll others + recent session speakers */
+.vp-enroll-other{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+.vp-enroll-other input{flex:1 1 130px;min-width:110px;height:30px;padding:0 9px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;background:#fff;color:var(--ink)}
+.vp-enroll-other input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.vp-enroll-other select{height:30px;padding:0 6px;border:1px solid var(--border);border-radius:8px;font-size:12px;background:#fff;color:var(--ink)}
+.vp-sec-title{font-size:11.5px;font-weight:600;color:var(--ink-3);letter-spacing:.02em;margin:4px 2px 6px}
+.vp-recent-quote{max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;color:var(--ink-2)}
+.vp-promote-btn{color:var(--accent)!important;font-weight:600}
