@@ -1393,19 +1393,9 @@ function renderMinutes(payload){
     }
   }
 
-  // 8. 发言时间线折叠在最下方，不喧宾夺主
-  if (turns.length){
-    const recent = turns.slice(-25).reverse();
-    const tl = recent.map(t => {
-      const who = t.speaker ? TranscriptUI.roleLabel(t.speaker, roles) : "未识别";
-      const text = String(t.text || "").replace(/\s+/g, " ");
-      const brief = text.length > 72 ? text.slice(0, 72) + "…" : text;
-      return `<li><span class="mt-time">${escapeHtml(t.wall_ms ? TranscriptUI.fmtClock(t.wall_ms) : "")}</span><b>${escapeHtml(who)}</b><span class="mt-text">${escapeHtml(brief)}</span></li>`;
-    }).join("");
-    html += `<details class="min-card min-timeline-fold" ${hasRecap ? "" : "open"}>
-      <summary class="min-card-h">发言时间线 · 最近 ${recent.length} 句</summary>
-      <ul class="mt-list">${tl}</ul>
-    </details>`;
+  // 若仅有转写但尚未生成复盘且暂无结构化要点，给出清晰引导卡片
+  if (!hasRecap && !nodes.length && !((payload && payload.next_questions) || []).length){
+    html += '<div class="minutes-empty" style="margin-top:8px">点击上方「生成正式复盘」，即可基于当前对话自动提炼高层总结、客户诉求、异议回应与行动项。</div>';
   }
 
   el.innerHTML = html;
