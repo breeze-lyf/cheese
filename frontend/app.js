@@ -749,7 +749,9 @@ function renderTranscript(){
     speakerNames,
     window: renderWindow,
     animateId: animId,
-    emptyText: "正在聆听，对话会按说话人实时出现在这里。",
+    emptyText: running
+      ? "正在聆听，对话会按说话人实时出现在这里。"
+      : (sessionId ? "本场会议无语音转写记录（可能仅使用了底部私密提问）。" : "点击「开始聆听」后，对话会按说话人实时出现在这里。"),
   });
   const older = el.querySelector("[data-older]");
   if (older){
@@ -993,15 +995,27 @@ function renderTimeline(){
   });
   flow.innerHTML = html;
   const hasCards = !!(answerCards.length || streamingCard);
+  const segCount = TranscriptUI.snapshotSegments(transcriptStore).length;
   const isActive = running || demoRunning;
+  const isHistoryNoCards = !!(sessionId && segCount > 0 && !hasCards && !isActive);
   const waiting = $("ans-waiting");
-  if (waiting) waiting.hidden = hasCards || isActive;
+  if (waiting) {
+    waiting.hidden = hasCards || isActive;
+    const rt = waiting.querySelector(".ready-title");
+    const lbtn = waiting.querySelector("#btn-launch-start span");
+    const dbtn = waiting.querySelector("#btn-demo-run");
+    const presets = waiting.querySelector(".preset-grid");
+    if (rt) rt.textContent = isHistoryNoCards ? `已载入历史会议（${segCount} 句转写 · 暂无应答卡片）` : "准备就绪，随时开会";
+    if (lbtn) lbtn.textContent = isHistoryNoCards ? "继续聆听" : "开始聆听";
+    if (dbtn) dbtn.hidden = isHistoryNoCards;
+    if (presets) presets.hidden = isHistoryNoCards;
+  }
   const ls = $("listening-stage");
   if (ls) ls.hidden = hasCards || !isActive;
   ensureListeningWave();
-  // Avoid duplicate "开始聆听" button when Ready Board is visible in the center
+  // Show top-right "继续聆听" for any loaded/active historical meeting; hide only on fresh empty launchpad
   const topStart = $("btn-start");
-  if (topStart) topStart.hidden = isActive || (!hasCards && !isActive);
+  if (topStart) topStart.hidden = isActive || (!hasCards && !isHistoryNoCards);
   flow.querySelectorAll(".acard-collapsed").forEach(btn => {
     btn.addEventListener("click", () => {
       expandedCards.add(btn.dataset.id);
