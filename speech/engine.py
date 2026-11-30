@@ -18,13 +18,17 @@ import voiceprints
 SAMPLE_RATE = 16000
 MIN_EMBED_SECONDS = 0.6
 RMS_SILENCE = 0.012
-# Trailing silence before a final. 0.55 chopped natural mid-sentence pauses into
-# fragments; 0.9 keeps a sentence together. Env-tunable for field tuning.
-TRAIL_SILENCE_S = float(os.environ.get("TRAIL_SILENCE_S", "0.9"))
-# Tiny fragments (short audio AND few chars) wait one extra pause window so a
+# Trailing silence before a final. Tuned for low-latency live meetings while
+# avoiding choppy mid-sentence splits. Env-tunable for field tuning.
+TRAIL_SILENCE_S = float(os.environ.get("TRAIL_SILENCE_S", "0.58"))
+# Tiny fragments (short audio AND few chars) wait a slightly longer pause so a
 # brief "好的" merges with the sentence around it instead of standing alone.
-MIN_UTT_S = float(os.environ.get("MIN_UTT_S", "0.8"))
-TINY_HOLD_FACTOR = 2.0
+MIN_UTT_S = float(os.environ.get("MIN_UTT_S", "0.7"))
+TINY_HOLD_FACTOR = float(os.environ.get("TINY_HOLD_FACTOR", "1.35"))
+# Smart clause split for long continuous speech: never bottle up 15+ seconds
+# waiting for a long silence pause.
+MAX_UTT_SOFT_S = float(os.environ.get("MAX_UTT_SOFT_S", "7.0"))
+MAX_UTT_HARD_S = float(os.environ.get("MAX_UTT_HARD_S", "10.5"))
 # Pre-meeting voiceprint: "lock me" enrollment. When an utterance embedding is
 # this close to the enrolled "me" voice, it is labelled spk_me outright.
 ME_MATCH_THRESHOLD = float(os.environ.get("ME_MATCH_THRESHOLD", "0.55"))
@@ -548,9 +552,10 @@ class StreamSession:
             )
 
         dur_s = (self._utt_buf.size / SAMPLE_RATE) if self._utt_buf.size else 0.0
-        tiny = dur_s < 1.2 and len(text) < 8
+        tiny = dur_s < 1.1 and len(text) < 7
         pause_needed = TRAIL_SILENCE_S * TINY_HOLD_FACTOR if tiny else TRAIL_SILENCE_S
         should_end = False
+        end_reason = "endpoint"
         if is_ep and not tiny and (text or self._utt_buf.size >= int(MIN_UTT_S * SAMPLE_RATE)):
             should_end = True
         elif (
@@ -559,9 +564,15 @@ class StreamSession:
             and (text or self._utt_buf.size >= int(MIN_UTT_S * SAMPLE_RATE))
         ):
             should_end = True
+        elif self._in_speech and dur_s >= MAX_UTT_SOFT_S and self._trail_silent >= 0.22 and text:
+            should_end = True
+            end_reason = "soft_max"
+        elif self._in_speech and dur_s >= MAX_UTT_HARD_S and text:
+            should_end = True
+            end_reason = "hard_max"
 
         if should_end:
-            events.extend(self._finalize(text, forced=False))
+            events.extend(self._finalize(text, forced=(end_reason != "endpoint"), reason=end_reason))
         return events
 
     def flush(self, reason: str = "flush") -> list[dict]:

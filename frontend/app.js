@@ -554,7 +554,7 @@ async function askStream(body){
 
 function onSseEvent(event, data){
   if (event === "card_init"){
-    streamingCard = { id: data.card_id, questionRaw: data.question_raw || "", text: "", kbRefs: data.kb_refs || [] };
+    streamingCard = { id: data.card_id, question: data.question || "", questionRaw: data.question_raw || "", text: "", kbRefs: data.kb_refs || [] };
     renderTimeline();
   } else if (event === "delta" && streamingCard){
     streamingCard.text += data.text || "";
@@ -562,12 +562,13 @@ function onSseEvent(event, data){
   } else if (event === "note"){
     setModelStatus(data.message || "", "warn");
   } else if (event === "answer_done" && streamingCard){
+    const qText = (data.question || streamingCard.question || streamingCard.questionRaw || "").trim();
     answerCards.push({
       id: streamingCard.id,
       created_at: Date.now() / 1000,
       utterance_id: "",
       topic: "",
-      question: streamingCard.questionRaw,
+      question: qText,
       question_raw: streamingCard.questionRaw,
       answer: streamingCard.text || data.answer || "",
       alternatives: [],
@@ -583,6 +584,10 @@ function onSseEvent(event, data){
     });
     streamingCard = null;
     renderTimeline();
+    // Release queue immediately once the spoken answer finishes — never wait 10s for slow workspace/graph!
+    modelInflight = false;
+    setModelStatus("", "");
+    if (pendingTurns.length) pumpModel();
   } else if (event === "workspace_ready" && data.payload){
     livePayload = Object.assign({}, livePayload || {}, data.payload);
     if (data.card_id && data.card_patch){
@@ -967,7 +972,7 @@ function renderTimeline(){
     }).join("");
     html += '<article class="acard open streaming" data-id="' + escapeHtml(streamingCard.id) + '">' +
       '<div class="ac-meta"><span class="ac-stream-pill"><i class="ac-stream-dot"></i>正在生成话术</span></div>' +
-      '<div class="ac-q"><span class="ac-q-tag">问</span><div class="ac-q-body"><p class="ac-q-main">' + escapeHtml(streamingCard.questionRaw) + "</p></div></div>" +
+      '<div class="ac-q"><span class="ac-q-tag">问</span><div class="ac-q-body"><p class="ac-q-main">' + escapeHtml(streamingCard.question || streamingCard.questionRaw) + "</p></div></div>" +
       '<div class="ac-a"><p class="ac-a-core">' +
       escapeHtml(streamingCard.text) + '<span class="cursor" aria-hidden="true"></span></p></div>' +
       (streamKb ? '<div class="ac-grounding"><div class="ac-badges">' + streamKb + "</div></div>" : "") +
