@@ -361,8 +361,12 @@ function syncCaptureModeUI(mode){
   const sysBtn = $("btn-sys-audio");
   const sysLbl = $("btn-sys-audio-label");
   const liveHasSys = !!(meetingStream && meetingStream.getAudioTracks().some(t => t.readyState === "live"));
-  if (sysBtn) sysBtn.classList.toggle("sys-on", liveHasSys);
-  if (sysLbl) sysLbl.textContent = liveHasSys ? "线上音已连" : "+ 线上音";
+  const sysActive = running ? liveHasSys : (m === "meeting");
+  if (sysBtn) {
+    sysBtn.classList.toggle("sys-on", sysActive);
+    sysBtn.setAttribute("aria-pressed", sysActive ? "true" : "false");
+  }
+  if (sysLbl) sysLbl.textContent = running ? (liveHasSys ? "✓ 系统音已连" : "+ 系统音") : (m === "meeting" ? "✓ 已选系统音" : "+ 系统音");
 }
 
 async function toggleMidMeetingSystemAudio(){
@@ -1807,7 +1811,7 @@ function render(){
   const mb = $("btn-mute");
   if (mb) mb.hidden = !running;
   const sb = $("btn-sys-audio");
-  if (sb) sb.hidden = !running;
+  if (sb) sb.hidden = false;
   syncCaptureModeUI(captureMode);
   if (!running && !demoRunning && !recStartedAt) $("rec-timer").textContent = "00:00";
   renderChips(liveChipList());
@@ -3490,7 +3494,15 @@ function bindControls(){
     }, "切换同步收录线上会议音");
   }
   if ($("btn-sys-audio")){
-    bindOne("btn-sys-audio", "click", toggleMidMeetingSystemAudio, "会中叠加线上会议音");
+    bindOne("btn-sys-audio", "click", () => {
+      if (running) {
+        toggleMidMeetingSystemAudio();
+      } else {
+        const next = captureMode === "meeting" ? "mic" : "meeting";
+        syncCaptureModeUI(next);
+        showToast(next === "meeting" ? "已开启系统音：点「开始聆听」时将同步收录电脑声音" : "已切换为仅麦克风收音");
+      }
+    }, "切换收录系统声音");
   }
   bindOne("btn-launch-mic", "click", () => toggleAvPopover($("btn-launch-mic")), "打开麦克风设置");
   bindOne("btn-av-live", "click", () => toggleAvPopover($("btn-av-live")), "切换音频设置");
@@ -3522,8 +3534,8 @@ function bindControls(){
   }, "仅保存背景");
   if ($("btn-open-brief")) bindOne("btn-open-brief", "click", openBriefPanel, "填写会前背景");
   bindOne("btn-brief-close", "click", closeBriefPanel, "关闭会议背景");
-  bindOne("btn-edit-brief", "click", openBriefPanel, "编辑会议背景");
-  bindOne("btn-edit-brief-inline", "click", openBriefPanel, "修改会议背景");
+  if ($("btn-edit-brief")) bindOne("btn-edit-brief", "click", openBriefPanel, "编辑会议背景");
+  if ($("btn-edit-brief-inline")) bindOne("btn-edit-brief-inline", "click", openBriefPanel, "修改会议背景");
   const titleEl = $("framework-title");
   if (titleEl){
     titleEl.addEventListener("keydown", ev => {

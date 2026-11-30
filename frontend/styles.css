@@ -1770,3 +1770,108 @@ body.listening .wave-bar.rms-live { animation: none !important; transition: heig
 .min-node-pill{font-size:12px;color:var(--ink);background:rgba(248,250,252,.95);border:1px solid rgba(15,23,42,.08);padding:3px 8px;border-radius:7px;line-height:1.35}
 .min-follow-foot{display:flex;justify-content:flex-end}
 .min-radar-wrap{margin-top:2px}
+
+/* === Apple Liquid Glass Full-Canvas Upgrade (m54) === */
+body.app-shell {
+  background:
+    radial-gradient(ellipse 68% 58% at 14% 12%, rgba(186, 224, 255, 0.56) 0%, transparent 64%),
+    radial-gradient(ellipse 56% 52% at 86% 18%, rgba(214, 206, 255, 0.44) 0%, transparent 62%),
+    radial-gradient(ellipse 60% 55% at 54% 92%, rgba(254, 232, 206, 0.42) 0%, transparent 65%),
+    linear-gradient(145deg, #e7eff9 0%, #edf1f8 48%, #f3eef7 100%) !important;
+}
+.sidebar {
+  background: rgba(255, 255, 255, 0.54) !important;
+  backdrop-filter: blur(28px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(175%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 12px 36px -16px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+.app-main {
+  background: rgba(255, 255, 255, 0.52) !important;
+  backdrop-filter: blur(30px) saturate(175%) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(175%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow: 0 18px 48px -20px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+.toolbar {
+  background: rgba(255, 255, 255, 0.46) !important;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.55) !important;
+}
+.pane-main {
+  background: rgba(255, 255, 255, 0.34) !important;
+}
+.pane-chat {
+  background: rgba(255, 255, 255, 0.44) !important;
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border-left: 1px solid rgba(255, 255, 255, 0.65) !important;
+}
+.acard, .min-header, .min-sec, .min-card, .vp-card, .vp-row, .vp-recent-card {
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  box-shadow: 0 4px 20px -8px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+.view-tabs, .right-tabs {
+  background: rgba(255, 255, 255, 0.48) !important;
+  border: 1px solid rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(12px);
+}
+.copilot-ask-bar, .composer-form {
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 0 4px 18px -6px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+/* Vibrant Ready Dot (not dull gray) & Always-Visible System Audio Pill */
+.rec-dock {
+  background: rgba(255, 255, 255, 0.74) !important;
+  backdrop-filter: blur(18px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 0 4px 16px -6px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+.rec-dot {
+  background: #10b981 !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.2) !important;
+}
+body.listening .rec-dot {
+  background: #ff3b30 !important;
+  box-shadow: 0 0 0 3.5px rgba(255, 59, 48, 0.22) !important;
+}
+body.paused .rec-dot {
+  background: #f59e0b !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22) !important;
+}
+.tb-btn-sys {
+  border-radius: 999px !important;
+  padding: 0 11px !important;
+  height: 30px !important;
+  font-size: 12px !important;
+  font-weight: 500;
+  color: var(--ink-2);
+  background: rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  transition: all .15s ease;
+}
+.tb-btn-sys:hover {
+  background: rgba(0, 113, 227, 0.08);
+  color: #0071e3;
+  border-color: rgba(0, 113, 227, 0.22);
+}
+.tb-btn-sys.sys-on {
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #047857 !important;
+  border-color: rgba(16, 185, 129, 0.34) !important;
+  font-weight: 600;
+}
+.ready-sub {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--ink-3);
+  letter-spacing: .01em;
+}
