@@ -598,25 +598,44 @@ async function askStream(body){
   }
 }
 
+function patchStreamingCardBody(){
+  const flow = $("cards-flow");
+  if (!flow || !streamingCard) return false;
+  const art = flow.querySelector('article.acard.streaming');
+  if (!art) return false;
+  const pill = art.querySelector(".ac-stream-pill");
+  if (pill && streamingCard.text) {
+    pill.innerHTML = '<i class="ac-stream-dot"></i>正在生成回答';
+  }
+  const body = art.querySelector(".ac-a");
+  if (body) {
+    body.innerHTML = answerBodyHtml(streamingCard.text) + '<span class="cursor" aria-hidden="true"></span>';
+  }
+  return true;
+}
+
 function onSseEvent(event, data){
   if (event === "card_init"){
     const preserveManual = !!(streamingCard && streamingCard.manual);
+    const alreadyEntered = !!(streamingCard && streamingCard._entered);
     streamingCard = {
       id: data.card_id,
       question: preserveManual ? streamingCard.question : (data.question || ""),
       questionRaw: preserveManual ? streamingCard.questionRaw : (data.question_raw || ""),
       manual: preserveManual || !!data.manual,
+      _entered: alreadyEntered,
       text: "",
       kbRefs: data.kb_refs || [],
     };
     renderTimeline();
   } else if (event === "delta" && streamingCard){
     streamingCard.text += data.text || "";
-    renderTimeline();
+    if (!patchStreamingCardBody()) renderTimeline();
   } else if (event === "note"){
     setModelStatus(data.message || "", "warn");
   } else if (event === "answer_done" && streamingCard){
     const qText = (streamingCard.manual ? streamingCard.question : (data.question || streamingCard.question || streamingCard.questionRaw || "")).trim();
+    seenCardIds.add(streamingCard.id);
     answerCards.push({
       id: streamingCard.id,
       created_at: Date.now() / 1000,
@@ -1075,9 +1094,11 @@ function renderTimeline(){
       return '<span class="src-badge ' + cls + '" title="' + escapeHtml(cleanLbl) + '">' + ICON_BOOK + '<span class="src-badge-txt">' + escapeHtml(cleanLbl) + "</span></span>";
     }).join("");
     const bodyHtml = streamingCard.text
-      ? '<p class="ac-a-core">' + escapeHtml(streamingCard.text) + '<span class="cursor" aria-hidden="true"></span></p>'
+      ? answerBodyHtml(streamingCard.text) + '<span class="cursor" aria-hidden="true"></span>'
       : '<div class="ac-skel-wrap" aria-label="正在生成回答"><div class="ac-skel s1"></div><div class="ac-skel s2"></div><div class="ac-skel s3"></div></div>';
-    html += '<article class="acard open streaming card-enter" data-id="' + escapeHtml(streamingCard.id) + '">' +
+    const enterCls = streamingCard._entered ? "" : " card-enter";
+    streamingCard._entered = true;
+    html += '<article class="acard open streaming' + enterCls + '" data-id="' + escapeHtml(streamingCard.id) + '">' +
       '<div class="ac-meta"><span class="ac-stream-pill"><i class="ac-stream-dot"></i>' + (streamingCard.text ? "正在生成回答" : "正在检索并组织回答…") + '</span></div>' +
       '<div class="ac-q"><span class="ac-q-tag">问</span><div class="ac-q-body"><p class="ac-q-main">' + escapeHtml(streamingCard.question || streamingCard.questionRaw) + "</p></div></div>" +
       '<div class="ac-a">' + bodyHtml + '</div>' +
