@@ -285,7 +285,9 @@ RECENT_MERGE_SIM = 0.72
 
 
 def _recent_file(owner: str) -> Path:
-    return USERS_DIR / f"{_owner_hash(owner)}_recent.json"
+    USERS_DIR.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+    return USERS_DIR / f"{digest}_recent.json"
 
 
 def _recent_public(item: dict) -> dict:
