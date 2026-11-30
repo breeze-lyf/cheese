@@ -1313,29 +1313,32 @@ function renderMinutes(payload){
   const turns = TranscriptUI.buildTurns(transcriptStore) || [];
   const hasRecap = !!(liveRecap && Object.keys(liveRecap).length);
   if (!nodes.length && !turns.length && !hasRecap){
-    el.innerHTML = '<div class="minutes-empty">对话开始后，这里会自动沉淀高层结论、客户诉求、行动项与时间线；会后可一键生成正式复盘纪要。</div>';
+    el.innerHTML = '<div class="minutes-empty">对话开始后，这里会自动沉淀高层结论、客户诉求、异议与行动项；会后可一键生成正式复盘。</div>';
     return;
   }
   const sec = (title, bodyHtml, extraCls = "") =>
-    `<section class="min-card ${extraCls}"><h3 class="min-card-h">${escapeHtml(title)}</h3>${bodyHtml}</section>`;
-  let html = "";
+    `<section class="min-sec ${extraCls}"><div class="min-sec-h">${escapeHtml(title)}</div>${bodyHtml}</section>`;
 
-  // 顶部快捷操作栏
-  html += `<div class="min-toolbar">
-    <div class="min-meta-pills">
-      <span class="min-pill">${escapeHtml(meetingTitle() || "当前会议")}</span>
-      ${turns.length ? `<span class="min-pill muted">${turns.length} 句发言</span>` : ""}
-      ${nodes.length ? `<span class="min-pill muted">${nodes.length} 个业务节点</span>` : ""}
+  const metaParts = [
+    turns.length ? `${turns.length} 句发言` : "",
+    nodes.length ? `${nodes.length} 个要点` : "",
+  ].filter(Boolean).join(" · ");
+
+  let html = `<div class="min-header">
+    <div class="min-header-top">
+      <div class="min-doc-title">${escapeHtml(meetingTitle() || "当前会议")}</div>
+      ${metaParts ? `<div class="min-doc-meta">${escapeHtml(metaParts)}</div>` : ""}
     </div>
-    <div class="min-tool-acts">
-      <button type="button" class="btn-ghost btn-mini" id="btn-min-recap">${hasRecap ? "重新生成复盘" : "生成正式复盘"}</button>
-      ${hasRecap ? '<button type="button" class="btn-ghost btn-mini" id="btn-min-copy-md">复制纪要</button>' : ""}
+    <div class="min-actions">
+      <button type="button" class="btn-primary btn-mini" id="btn-min-recap">${hasRecap ? "更新复盘" : "生成正式复盘"}</button>
+      <button type="button" class="btn-ghost btn-mini" id="btn-min-copy-md">复制纪要</button>
+      <button type="button" class="btn-ghost btn-mini" id="btn-min-copy-tx">复制转写</button>
     </div>
   </div>`;
 
-  // 1. 高层总结（正式复盘优先）
+  // 1. 高层总结
   if (hasRecap && liveRecap.executive_summary && liveRecap.executive_summary.length){
-    html += sec("高层总结", '<ul class="min-ul">' + liveRecap.executive_summary.map(s => `<li>${escapeHtml(s)}</li>`).join("") + "</ul>", "min-card-accent");
+    html += sec("高层总结", '<ul class="min-ul">' + liveRecap.executive_summary.map(s => `<li>${escapeHtml(s)}</li>`).join("") + "</ul>", "min-sec-accent");
   }
 
   // 2. 客户核心诉求
@@ -1345,7 +1348,7 @@ function renderMinutes(payload){
 
   // 3. 关键异议与回应
   if (hasRecap && liveRecap.objections_and_answers && liveRecap.objections_and_answers.length){
-    html += sec("关键异议与现场回应", liveRecap.objections_and_answers.map(o =>
+    html += sec("关键异议与回应", liveRecap.objections_and_answers.map(o =>
       `<div class="min-qa">
         <div class="min-qa-q"><span class="min-tag warn">异议</span><span>${escapeHtml(o.objection || "")}</span></div>
         <div class="min-qa-a"><span class="min-tag ok">回应</span><span>${escapeHtml(o.answer || "")}</span></div>
@@ -1354,7 +1357,7 @@ function renderMinutes(payload){
 
   // 4. 行动项 & 口头承诺
   if (hasRecap && Array.isArray(liveRecap.action_items) && liveRecap.action_items.length){
-    html += sec("行动项（Action Items）", '<ul class="min-action-list">' + liveRecap.action_items.map(a => {
+    html += sec("行动项", '<ul class="min-action-list">' + liveRecap.action_items.map(a => {
       const badges = [a.owner ? `<span class="min-chip">${escapeHtml(a.owner)}</span>` : "", a.due_hint ? `<span class="min-chip muted">${escapeHtml(a.due_hint)}</span>` : ""].filter(Boolean).join("");
       return `<li><span class="min-act-txt">${escapeHtml(a.task || "")}</span>${badges ? `<span class="min-act-meta">${badges}</span>` : ""}</li>`;
     }).join("") + "</ul>");
@@ -1363,37 +1366,42 @@ function renderMinutes(payload){
     html += sec("已口头承诺（发出前请核实）", '<ul class="min-ul min-commit-ul">' + liveRecap.commitments.map(s => `<li>${escapeHtml(s)}</li>`).join("") + "</ul>");
   }
 
-  // 5. 跟进话术（一键复制）
+  // 5. 跟进话术
   if (hasRecap && liveRecap.followup_message){
     html += sec("会后跟进话术", `<div class="min-follow-box">
       <p class="min-follow-txt">${escapeHtml(liveRecap.followup_message)}</p>
-      <button type="button" class="btn-ghost btn-mini" id="btn-min-copy-follow">复制跟进话术</button>
+      <div class="min-follow-foot"><button type="button" class="btn-ghost btn-mini" id="btn-min-copy-follow">复制话术</button></div>
     </div>`);
   }
 
-  // 6. 图谱要点（无复盘时作核心结论，有复盘时作结构化补充）
+  // 6. 业务要点（紧凑结构化行布局，告别啰嗦缩进列表）
   if (nodes.length){
+    const kindTone = { pain: "warn", cause: "danger", ai_entry: "blue", outcome: "ok", input: "muted", process: "muted" };
     const groups = {};
     nodes.forEach(n => {
-      const key = KIND_LABEL[n.kind] || n.kind || "其他";
-      (groups[key] = groups[key] || []).push(n);
+      const k = n.kind || "other";
+      (groups[k] = groups[k] || []).push(n);
     });
-    html += sec(hasRecap ? "业务图谱要点" : "实时结论 · 业务要点", Object.keys(groups).map(key =>
-      `<div class="min-group"><span class="min-group-tag">${escapeHtml(key)}</span><ul class="min-ul">` +
-      groups[key].map(n => `<li><b>${escapeHtml(n.label)}</b>${n.body ? " — " + escapeHtml(n.body) : ""}</li>`).join("") +
-      "</ul></div>").join(""));
+    const rows = Object.keys(groups).map(k => {
+      const lbl = KIND_LABEL[k] || k;
+      const tone = kindTone[k] || "muted";
+      const pills = groups[k].map(n =>
+        `<span class="min-node-pill" title="${escapeHtml(n.body || n.label)}">${escapeHtml(n.label)}</span>`
+      ).join("");
+      return `<div class="min-kv-row"><span class="min-k-badge ${tone}">${escapeHtml(lbl)}</span><div class="min-v-pills">${pills}</div></div>`;
+    }).join("");
+    html += sec(hasRecap ? "业务图谱要点" : "实时业务要点", `<div class="min-kv-list">${rows}</div>`);
   }
 
-  // 7. 追问清单（无复盘行动项时补充展示）
+  // 7. 追问清单
   if (!(hasRecap && liveRecap.action_items && liveRecap.action_items.length)){
     const qs = ((payload && payload.next_questions) || []).map(questionText).filter(Boolean);
     if (qs.length){
-      html += sec("建议追问（已问自动打勾）", '<ul class="min-ul">' + qs.map(q =>
+      html += sec("建议追问", '<ul class="min-ul">' + qs.map(q =>
         `<li>${askedQuestions.has(q) ? "✓ " : ""}${escapeHtml(q)}</li>`).join("") + "</ul>");
     }
   }
 
-  // 若仅有转写但尚未生成复盘且暂无结构化要点，给出清晰引导卡片
   if (!hasRecap && !nodes.length && !((payload && payload.next_questions) || []).length){
     html += '<div class="minutes-empty" style="margin-top:8px">点击上方「生成正式复盘」，即可基于当前对话自动提炼高层总结、客户诉求、异议回应与行动项。</div>';
   }
@@ -1403,8 +1411,11 @@ function renderMinutes(payload){
   if (recapBtn) recapBtn.addEventListener("click", generateRecap);
   const copyMdBtn = $("btn-min-copy-md");
   if (copyMdBtn) copyMdBtn.addEventListener("click", () => {
-    if (liveRecap) copyText(recapMarkdown(liveRecap), "已复制完整纪要 Markdown");
+    if (liveRecap) copyText(recapMarkdown(liveRecap), "已复制完整复盘纪要");
+    else copyMinutes();
   });
+  const copyTxBtn = $("btn-min-copy-tx");
+  if (copyTxBtn) copyTxBtn.addEventListener("click", copyTranscript);
   const copyFollowBtn = $("btn-min-copy-follow");
   if (copyFollowBtn) copyFollowBtn.addEventListener("click", () => {
     if (liveRecap && liveRecap.followup_message) copyText(liveRecap.followup_message, "已复制跟进话术");
@@ -3620,17 +3631,19 @@ function bindControls(){
       loadKbList();
     }).catch(err => showToast("保存失败：" + (err.message || "")));
   }, "知识库保存");
-  bindOne("btn-copy-minutes", "click", () => {
+  window.copyMinutes = () => {
     const payload = livePayload || {};
     const has = (payload.nodes || []).length || (payload.next_questions || []).length;
     if (!has) { showToast("还没有纪要可复制"); return; }
     copyText(buildMinutesText(), "纪要已复制");
-  }, "复制纪要");
-  bindOne("btn-copy-transcript", "click", () => {
+  };
+  window.copyTranscript = () => {
     const turns = TranscriptUI.buildTurns(transcriptStore) || [];
     if (!turns.length) { showToast("还没有转写内容"); return; }
     copyText(buildTranscriptText(), "转写已复制");
-  }, "复制转写全文");
+  };
+  if ($("btn-copy-minutes")) bindOne("btn-copy-minutes", "click", window.copyMinutes, "复制纪要");
+  if ($("btn-copy-transcript")) bindOne("btn-copy-transcript", "click", window.copyTranscript, "复制转写全文");
   bindOne("btn-recap", "click", generateRecap, "生成复盘");
   bindOne("btn-recap-dismiss", "click", () => { recapDismissed = true; maybeShowRecapBar(); }, "暂不复盘");
   bindOne("btn-recap-close", "click", closeRecapPanel, "关闭复盘");
