@@ -600,7 +600,15 @@ async function askStream(body){
 
 function onSseEvent(event, data){
   if (event === "card_init"){
-    streamingCard = { id: data.card_id, question: data.question || "", questionRaw: data.question_raw || "", text: "", kbRefs: data.kb_refs || [] };
+    const preserveManual = !!(streamingCard && streamingCard.manual);
+    streamingCard = {
+      id: data.card_id,
+      question: preserveManual ? streamingCard.question : (data.question || ""),
+      questionRaw: preserveManual ? streamingCard.questionRaw : (data.question_raw || ""),
+      manual: preserveManual || !!data.manual,
+      text: "",
+      kbRefs: data.kb_refs || [],
+    };
     renderTimeline();
   } else if (event === "delta" && streamingCard){
     streamingCard.text += data.text || "";
@@ -608,7 +616,7 @@ function onSseEvent(event, data){
   } else if (event === "note"){
     setModelStatus(data.message || "", "warn");
   } else if (event === "answer_done" && streamingCard){
-    const qText = (data.question || streamingCard.question || streamingCard.questionRaw || "").trim();
+    const qText = (streamingCard.manual ? streamingCard.question : (data.question || streamingCard.question || streamingCard.questionRaw || "")).trim();
     answerCards.push({
       id: streamingCard.id,
       created_at: Date.now() / 1000,
@@ -616,6 +624,7 @@ function onSseEvent(event, data){
       topic: "",
       question: qText,
       question_raw: streamingCard.questionRaw,
+      manual: !!streamingCard.manual,
       answer: streamingCard.text || data.answer || "",
       alternatives: [],
       topic_points: [],
@@ -640,8 +649,8 @@ function onSseEvent(event, data){
       const card = answerCards.find(c => c.id === data.card_id);
       if (card){
         const patch = Object.assign({}, data.card_patch);
-        if (!(patch.question || "").trim()) delete patch.question;
-        if (!(patch.question_raw || "").trim()) delete patch.question_raw;
+        if (card.manual || !(patch.question || "").trim()) delete patch.question;
+        if (card.manual || !(patch.question_raw || "").trim()) delete patch.question_raw;
         Object.assign(card, patch);
       }
     }
@@ -931,7 +940,21 @@ function cardGroundingHtml(card){
   return '<div class="ac-grounding"><div class="ac-badges">' + badges.join("") + '</div><div class="kb-preview" hidden></div></div>';
 }
 
-function cardHtml(card, { expanded }){
+function embeddedFollowupsHtml(){
+  const qs = ((livePayload && livePayload.next_questions) || []).map(questionText).filter(Boolean).filter(q => !askedQuestions.has(q));
+  if (!qs.length) return "";
+  return '<div class="ac-followups">' + qs.slice(0, 2).map(q =>
+    '<div class="ac-fu-row">' +
+      '<span class="ac-fu-tag">建议追问</span>' +
+      '<span class="ac-fu-text">' + escapeHtml(q) + '</span>' +
+      '<div class="ac-fu-acts">' +
+        '<button type="button" class="ac-fu-btn" data-fu-copy="' + escapeHtml(q) + '">复制</button>' +
+        '<button type="button" class="ac-fu-btn" data-fu-ask="' + escapeHtml(q) + '">已问</button>' +
+      '</div></div>'
+  ).join("") + '</div>';
+}
+
+function cardHtml(card, { expanded, showFollowups = false }){
   const text = cardAlt(card);
   const verify = (card.needs_lookup && !card.verified_note)
     ? '<div class="ac-verify">需要核实' + (card.lookup_reason ? "：" + escapeHtml(card.lookup_reason) : "：答案含未核实信息，现场承诺要谨慎") + "</div>"
@@ -979,6 +1002,7 @@ function cardHtml(card, { expanded }){
     answerBodyHtml(text) + verify + note + "</div>" +
     pointsHtml +
     cardGroundingHtml(card) +
+    (showFollowups ? embeddedFollowupsHtml() : "") +
     '<div class="ac-acts">' +
     '<button type="button" data-act="copy">复制话术</button>' +
     (alts.length > 1 ? '<button type="button" data-act="alt">换个切入点</button>' : "") +
@@ -1021,11 +1045,13 @@ function renderTimeline(){
       const cleanLbl = rawLbl.replace(/T00:00:00(?:\+\d{2}:\d{2}|Z)?/g, "");
       return '<span class="src-badge ' + cls + '" title="' + escapeHtml(cleanLbl) + '">' + ICON_BOOK + '<span class="src-badge-txt">' + escapeHtml(cleanLbl) + "</span></span>";
     }).join("");
-    html += '<article class="acard open streaming" data-id="' + escapeHtml(streamingCard.id) + '">' +
-      '<div class="ac-meta"><span class="ac-stream-pill"><i class="ac-stream-dot"></i>正在生成话术</span></div>' +
+    const bodyHtml = streamingCard.text
+      ? '<p class="ac-a-core">' + escapeHtml(streamingCard.text) + '<span class="cursor" aria-hidden="true"></span></p>'
+      : '<div class="ac-skel-wrap" aria-label="正在生成回答"><div class="ac-skel s1"></div><div class="ac-skel s2"></div><div class="ac-skel s3"></div></div>';
+    html += '<article class="acard open streaming card-enter" data-id="' + escapeHtml(streamingCard.id) + '">' +
+      '<div class="ac-meta"><span class="ac-stream-pill"><i class="ac-stream-dot"></i>' + (streamingCard.text ? "正在生成回答" : "正在检索并组织回答…") + '</span></div>' +
       '<div class="ac-q"><span class="ac-q-tag">问</span><div class="ac-q-body"><p class="ac-q-main">' + escapeHtml(streamingCard.question || streamingCard.questionRaw) + "</p></div></div>" +
-      '<div class="ac-a"><p class="ac-a-core">' +
-      escapeHtml(streamingCard.text) + '<span class="cursor" aria-hidden="true"></span></p></div>' +
+      '<div class="ac-a">' + bodyHtml + '</div>' +
       (streamKb ? '<div class="ac-grounding"><div class="ac-badges">' + streamKb + "</div></div>" : "") +
       "</article>";
   }
@@ -1033,7 +1059,8 @@ function renderTimeline(){
     if (!streamingCard && i === 0){
       expandedCards.add(c.id);
     }
-    html += expandedCards.has(c.id) ? cardHtml(c, { expanded: true }) : collapsedHtml(c);
+    const isTopCard = !streamingCard && i === 0;
+    html += expandedCards.has(c.id) ? cardHtml(c, { expanded: true, showFollowups: isTopCard }) : collapsedHtml(c);
   });
   flow.innerHTML = html;
   const hasCards = !!(answerCards.length || streamingCard);
@@ -1058,6 +1085,20 @@ function renderTimeline(){
   // Show top-right "继续聆听" for any loaded/active historical meeting; hide only on fresh empty launchpad
   const topStart = $("btn-start");
   if (topStart) topStart.hidden = isActive || (!hasCards && !isHistoryNoCards);
+  flow.querySelectorAll(".ac-fu-btn[data-fu-copy]").forEach(btn => {
+    btn.addEventListener("click", () => copyText(btn.dataset.fuCopy || "", "追问已复制"));
+  });
+  flow.querySelectorAll(".ac-fu-btn[data-fu-ask]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const q = btn.dataset.fuAsk || "";
+      if (!q) return;
+      askedQuestions.add(q);
+      saveAsked();
+      renderTimeline();
+      renderMinutes(livePayload);
+      scheduleSnapshot();
+    });
+  });
   flow.querySelectorAll(".acard-collapsed").forEach(btn => {
     btn.addEventListener("click", () => {
       expandedCards.add(btn.dataset.id);
@@ -1440,28 +1481,8 @@ function renderMinutes(payload){
 // work pane — during a meeting nobody scrolls into the minutes tab for them.
 function renderQuestions(){
   const el = $("q-rail");
-  if (!el) return;
-  const qs = ((livePayload && livePayload.next_questions) || []).map(questionText).filter(Boolean);
-  if (!qs.length){
-    el.innerHTML = "";
-    return;
-  }
-  el.innerHTML = '<div class="q-rail-title">建议追问</div>' + qs.map(q => {
-    const asked = askedQuestions.has(q);
-    return '<div class="min-q' + (asked ? " asked" : "") + '">' +
-      '<span class="q-text">' + escapeHtml(q) + "</span>" +
-      '<span class="q-acts">' +
-      '<button type="button" class="q-act" data-act="copy" data-q="' + escapeHtml(q) + '">复制</button>' +
-      '<button type="button" class="q-act' + (asked ? " on" : "") + '" data-act="asked" data-q="' + escapeHtml(q) + '">' + (asked ? "已问 ✓" : "标记已问") + "</button>" +
-      "</span></div>";
-  }).join("");
-  el.querySelectorAll(".q-act").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const q = btn.dataset.q || "";
-      if (btn.dataset.act === "asked") toggleAsked(q);
-      else copyText(q, "追问已复制");
-    });
-  });
+  if (el) { el.innerHTML = ""; el.hidden = true; }
+  // Suggested follow-ups are embedded inside the latest expanded answer card.
 }
 
 function bumpHudVal(id, nextText){
@@ -3638,6 +3659,16 @@ function bindControls(){
       manualWorkspace = true;
       centerTab = "answer";
       applyCenterTab();
+      // 0ms Optimistic Card: show user's exact verbatim question at the top immediately with shimmer loading!
+      streamingCard = {
+        id: "pending_" + Date.now(),
+        question: q,
+        questionRaw: q,
+        manual: true,
+        text: "",
+        kbRefs: [],
+      };
+      renderTimeline();
       enqueueTurn("customer", q, { force: true, noRecord: true });
       inp.value = "";
       const sc = $("answer-scroll");

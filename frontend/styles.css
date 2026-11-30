@@ -2030,3 +2030,84 @@ body.paused .rec-dot {
   background: rgba(220, 38, 38, 0.1);
   color: #dc2626;
 }
+
+/* === Manual Ask Focus Ring, Instant Skeleton Card & Embedded Follow-ups (m57) === */
+.ask-input:focus, .ask-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.ask-form {
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.ask-form:focus-within {
+  border-color: rgba(0, 113, 227, 0.45) !important;
+  box-shadow: 0 0 0 3.5px rgba(0, 113, 227, 0.14), 0 6px 20px -8px rgba(0, 113, 227, 0.2) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+}
+@keyframes cardPopIn {
+  from { opacity: 0; transform: translateY(-10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.acard.card-enter {
+  animation: cardPopIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes skelShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.ac-skel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 6px 0 4px;
+}
+.ac-skel {
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(15,23,42,0.05) 25%, rgba(0,113,227,0.1) 50%, rgba(15,23,42,0.05) 75%);
+  background-size: 200% 100%;
+  animation: skelShimmer 1.4s ease-in-out infinite;
+}
+.ac-skel.s1 { width: 92%; }
+.ac-skel.s2 { width: 78%; }
+.ac-skel.s3 { width: 52%; }
+.ac-followups {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(255, 247, 237, 0.72);
+  border: 1px solid rgba(217, 119, 6, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ac-fu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.ac-fu-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.14);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.ac-fu-text { flex: 1; min-width: 0; }
+.ac-fu-acts { display: flex; gap: 4px; flex-shrink: 0; }
+.ac-fu-btn {
+  border: 1px solid rgba(217, 119, 6, 0.24);
+  background: rgba(255, 255, 255, 0.85);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ac-fu-btn:hover { background: #fff; border-color: rgba(217, 119, 6, 0.45); }
