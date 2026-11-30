@@ -2111,3 +2111,52 @@ body.paused .rec-dot {
   cursor: pointer;
 }
 .ac-fu-btn:hover { background: #fff; border-color: rgba(217, 119, 6, 0.45); }
+
+/* === Refined Card Bullets & Subtle Low-Noise Grounding Footnotes (m58) === */
+.ac-bullet-list {
+  margin: 10px 0 4px;
+  padding: 10px 14px 10px 26px;
+  border-radius: 11px;
+  background: rgba(248, 250, 252, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--ink-2);
+}
+.ac-bullet-list li::marker { color: var(--accent); }
+.ac-grounding {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+.ac-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px !important;
+}
+.src-badge {
+  background: rgba(15, 23, 42, 0.038) !important;
+  color: var(--ink-2) !important;
+  border: 1px solid rgba(15, 23, 42, 0.07) !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  padding: 3px 9px !important;
+  border-radius: 999px !important;
+  transition: background .15s ease, border-color .15s ease;
+}
+.src-badge:hover {
+  background: rgba(15, 23, 42, 0.075) !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+.src-badge svg { width: 11px !important; height: 11px !important; opacity: 0.75; }
+.src-badge.ledger svg { color: #d97706 !important; opacity: 1; }
+.src-badge.memory svg { color: #059669 !important; opacity: 1; }
+.src-badge.kb svg, .src-badge.mcp svg { color: #0071e3 !important; opacity: 1; }
+.src-badge.warn {
+  background: rgba(217, 119, 6, 0.08) !important;
+  color: #b45309 !important;
+  border-color: rgba(217, 119, 6, 0.2) !important;
+}

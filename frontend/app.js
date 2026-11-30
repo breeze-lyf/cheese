@@ -621,7 +621,7 @@ function onSseEvent(event, data){
       id: streamingCard.id,
       created_at: Date.now() / 1000,
       utterance_id: "",
-      topic: "",
+      topic: data.topic || "",
       question: qText,
       question_raw: streamingCard.questionRaw,
       manual: !!streamingCard.manual,
@@ -651,6 +651,10 @@ function onSseEvent(event, data){
         const patch = Object.assign({}, data.card_patch);
         if (card.manual || !(patch.question || "").trim()) delete patch.question;
         if (card.manual || !(patch.question_raw || "").trim()) delete patch.question_raw;
+        if (card.manual) {
+          delete patch.topic;
+          delete patch.topic_points;
+        }
         Object.assign(card, patch);
       }
     }
@@ -903,13 +907,36 @@ function splitCoreAnswer(text){
 }
 
 function answerBodyHtml(full){
-  const { core, rest } = splitCoreAnswer(full);
-  const restP = rest.map(s => '<p class="ac-a-text ac-a-rest-text">' + escapeHtml(s) + "</p>").join("");
-  if (rest.length >= 2){
-    return '<p class="ac-a-text ac-a-core">' + escapeHtml(core) + "</p>" +
-      '<div class="ac-a-rest" hidden>' + restP + "</div>" +
-      '<button type="button" class="ac-expand" data-act="expand">展开全部</button>';
+  const raw = String(full || "").trim();
+  if (!raw) return "";
+  const lines = raw.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  const hasBullets = lines.some(l => /^[•·\-*]\s*/.test(l));
+  if (hasBullets) {
+    let lead = "";
+    const bullets = [];
+    const paras = [];
+    lines.forEach((l, idx) => {
+      if (/^[•·\-*]\s*/.test(l)) {
+        bullets.push(l.replace(/^[•·\-*]\s*/, "").trim());
+      } else if (idx === 0 && !lead) {
+        lead = l;
+      } else {
+        paras.push(l);
+      }
+    });
+    let out = "";
+    if (lead) out += '<p class="ac-a-text ac-a-core">' + escapeHtml(lead) + "</p>";
+    if (bullets.length) {
+      out += '<ul class="ac-bullet-list">' + bullets.map(b => "<li>" + escapeHtml(b) + "</li>").join("") + "</ul>";
+    }
+    if (paras.length) {
+      out += paras.map(s => '<p class="ac-a-text ac-a-rest-text">' + escapeHtml(s) + "</p>").join("");
+    }
+    return out;
   }
+  // Clean flowing answer without intrusive inline "收起/展开全部" interruption
+  const { core, rest } = splitCoreAnswer(raw);
+  const restP = rest.map(s => '<p class="ac-a-text ac-a-rest-text">' + escapeHtml(s) + "</p>").join("");
   return '<p class="ac-a-text ac-a-core">' + escapeHtml(core) + "</p>" + restP;
 }
 
