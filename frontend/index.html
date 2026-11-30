@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="robots" content="noindex, nofollow">
   <title>芝士 · 面客会议助手</title>
-  <link rel="icon" type="image/png" href="assets/cheese-favicon-mark.png?v=20261130-m55">
-  <link rel="apple-touch-icon" sizes="192x192" href="assets/cheese-icon-192.png?v=20261130-m55">
-  <link rel="manifest" href="manifest.webmanifest?v=20261130-m55" crossorigin="use-credentials">
+  <link rel="icon" type="image/png" href="assets/cheese-favicon-mark.png?v=20261130-m56">
+  <link rel="apple-touch-icon" sizes="192x192" href="assets/cheese-icon-192.png?v=20261130-m56">
+  <link rel="manifest" href="manifest.webmanifest?v=20261130-m56" crossorigin="use-credentials">
   <meta name="theme-color" content="#EAEFF7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="芝士">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css?v=20261130-m55">
+  <link rel="stylesheet" href="styles.css?v=20261130-m56">
 </head>
 <body class="app-shell">
   <!-- Left Native App Sidebar -->
@@ -20,7 +20,7 @@
     <div class="sb-top">
       <div class="sb-brand">
         <span class="sb-logo" aria-hidden="true">
-          <img src="assets/cheese-mark.png?v=20261130-m55" alt="" width="30" height="30">
+          <img src="assets/cheese-mark.png?v=20261128-m31" alt="" width="30" height="30">
         </span>
         <span class="sb-name">芝士</span>
       </div>
@@ -497,51 +497,52 @@
   <aside class="history-panel panel-float vp-drawer" id="vp-panel" hidden role="dialog" aria-labelledby="vp-title">
     <div class="history-head">
       <div>
-        <h2 id="vp-title">声纹库（ERes2NetV2）</h2>
-        <p class="history-ret">仅存 192 维特征向量、不存录音；按登录账号隔离，同事声纹支持团队共享。</p>
+        <h2 id="vp-title">声纹库</h2>
+        <p class="history-ret">仅存 192 维特征向量、不存录音；按账号隔离，同事声纹支持团队共享。</p>
       </div>
       <button type="button" class="icon-btn" id="btn-vp-close" aria-label="关闭声纹库">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
     </div>
-    <div class="vp-scroll no-scrollbar">
-      <div class="vp-card vp-card-me">
-        <div class="vp-card-head">
-          <div class="vp-card-title-wrap">
-            <span class="vp-card-title">我的声纹（永久锁定「我」）</span>
-            <span class="vp-badge-pill" id="vp-me-badge">未录入</span>
+
+    <div class="vp-enroll-box">
+      <div class="vp-seg" role="tablist" aria-label="声纹录入方式">
+        <button type="button" class="vp-seg-btn on" data-vp-mode="me" aria-selected="true">录我自己</button>
+        <button type="button" class="vp-seg-btn" data-vp-mode="other" aria-selected="false">录他人</button>
+      </div>
+      <div class="vp-mode-pane" id="vp-mode-me">
+        <div class="vp-me-row">
+          <div class="vp-me-info">
+            <div class="vp-card-title-wrap">
+              <span class="vp-card-title">我的声纹</span>
+              <span class="vp-badge-pill" id="vp-me-badge">未录入</span>
+            </div>
+            <div class="vp-card-sub" id="vp-me-hint">录制 3 秒后永久锁定「我」，换设备也生效。</div>
           </div>
           <button type="button" id="btn-vp-enroll-me" class="btn-primary btn-mini">录制 3 秒</button>
         </div>
-        <div class="vp-card-sub" id="vp-me-hint">仅保存 192 维声纹特征向量，不保存原始录音。</div>
       </div>
-
-      <div class="vp-card">
-        <div class="vp-card-head" style="margin-bottom:8px">
-          <span class="vp-card-title">录入他人声纹（同事 / 客户）</span>
-        </div>
+      <div class="vp-mode-pane" id="vp-mode-other" hidden>
         <div class="vp-enroll-other">
-          <input id="vp-other-name" maxlength="24" placeholder="姓名或称呼，如：张总 / 李工" autocomplete="off">
+          <input id="vp-other-name" maxlength="24" placeholder="输入姓名或称呼，如：张总 / 李工" autocomplete="off">
           <select id="vp-other-kind" aria-label="身份角色">
-            <option value="colleague">我方同事·共享</option>
+            <option value="colleague">同事·共享</option>
             <option value="client">客户·仅自己</option>
           </select>
-          <button type="button" id="btn-vp-enroll-other" class="btn-ghost btn-mini">录制 3 秒</button>
+          <button type="button" id="btn-vp-enroll-other" class="btn-primary btn-mini">录制 3 秒</button>
         </div>
         <div class="vp-card-sub" id="vp-other-hint">让对方说 3 秒话，或播放一段对方语音即可直接入库。</div>
       </div>
+    </div>
 
-      <div class="vp-sec-bar">
-        <span class="vp-sec-title">已登记声纹</span>
-        <span class="vp-sec-count" id="vp-saved-count">0</span>
-      </div>
+    <div class="vp-list-tabs" role="tablist" aria-label="声纹列表视图">
+      <button type="button" class="vp-ltab on" data-vp-tab="saved" aria-selected="true">已登记 <span class="vp-ltab-n" id="vp-saved-count">0</span></button>
+      <button type="button" class="vp-ltab" data-vp-tab="recent" aria-selected="false">近期会话发现 <span class="vp-ltab-n" id="vp-recent-count">0</span></button>
+    </div>
+
+    <div class="vp-scroll no-scrollbar">
       <div class="vp-items" id="vp-list"></div>
-
-      <div class="vp-sec-bar" style="margin-top:16px">
-        <span class="vp-sec-title">近期会话出现的声音（可补登记）</span>
-        <span class="vp-sec-count" id="vp-recent-count">0</span>
-      </div>
-      <div class="vp-items" id="vp-recent-list"></div>
+      <div class="vp-items" id="vp-recent-list" hidden></div>
     </div>
   </aside>
 
@@ -569,8 +570,8 @@
   </div>
 
   <div id="toast" class="toast" hidden>已复制</div>
-  <script src="transcript-ui.js?v=20261130-m55"></script>
-  <script src="graph-canvas.js?v=20261130-m55"></script>
-  <script src="app.js?v=20261130-m55"></script>
+  <script src="transcript-ui.js?v=20261130-m56"></script>
+  <script src="graph-canvas.js?v=20261130-m56"></script>
+  <script src="app.js?v=20261130-m56"></script>
 </body>
 </html>

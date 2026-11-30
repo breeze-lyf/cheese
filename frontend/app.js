@@ -1996,8 +1996,35 @@ function feedSys(f32, sampleRate){
   sysLeftover = merged.subarray(off);
 }
 
+function updateLiveInterimBubble(text){
+  const el = $("transcript");
+  if (!el) return;
+  const clean = TranscriptUI.normalizeText(text);
+  let live = el.querySelector(".chat-live-interim");
+  if (!clean) {
+    if (live) live.remove();
+    return;
+  }
+  const empty = el.querySelector(".transcript-empty");
+  if (empty) empty.remove();
+  if (!live) {
+    live = document.createElement("div");
+    live.className = "chat-msg unknown pending chat-live-interim";
+    live.innerHTML = '<div class="cm-head"><span>正在识别</span><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div><div class="cm-bubble"><p></p></div>';
+    el.appendChild(live);
+  }
+  const p = live.querySelector(".cm-bubble p");
+  if (p && p.textContent !== clean) p.textContent = clean;
+  if (follow && follow.isFollowing()) follow.scheduleFollow();
+}
+
 function upsertTranscript(ev){
   if (ev && ev.wall_ms == null) ev.wall_ms = Date.now(); // wall clock for the bubble timestamp
+  // Interim tokens: patch ONLY the single live preview node in place — ZERO innerHTML rebuild, ZERO flicker!
+  if (ev && ev.type === "interim") {
+    updateLiveInterimBubble(ev.text || "");
+    return;
+  }
   if (ev && ev.type === "final" && TranscriptUI.isKnownSpeaker(ev.speaker_id)) {
     speakersMeta.set(ev.speaker_id, "");
     if (ev.speaker_name) speakerNames[ev.speaker_id] = ev.speaker_name;
@@ -2373,15 +2400,21 @@ async function loadVoiceprints(){
         el.innerHTML = '<div class="vp-empty">还没有已保存的声纹。可在上方直接录制自己或他人，或从下方近期会话声音中一键登记。</div>';
       } else {
         el.innerHTML = items.map(p => {
-          const roleTag = p.is_me ? "我" : p.shared ? "我方同事·共享" : (p.role === "me" ? "我方同事" : "客户");
+          const roleTag = p.is_me ? "我" : p.shared ? "同事·共享" : (p.role === "me" ? "我方同事" : "客户");
           const roleCls = p.is_me ? "vp-role-me" : p.shared ? "vp-role-team" : (p.role === "me" ? "vp-role-team" : "vp-role-client");
+          const initChar = (p.name || "人").slice(0, 1);
           return `<div class="vp-row">
             <div class="vp-row-main">
-              <span class="vp-role-tag ${roleCls}">${escapeHtml(roleTag)}</span>
-              <span class="vp-row-name">${escapeHtml(p.name)}</span>
-              <span class="vp-row-meta">融合 ${p.samples || 1} 句</span>
+              <span class="vp-av ${roleCls}">${escapeHtml(initChar)}</span>
+              <div class="vp-row-info">
+                <div class="vp-row-top">
+                  <span class="vp-row-name">${escapeHtml(p.name)}</span>
+                  <span class="vp-role-tag ${roleCls}">${escapeHtml(roleTag)}</span>
+                </div>
+                <span class="vp-row-meta">已融合 ${p.samples || 1} 句声纹特征</span>
+              </div>
             </div>
-            <button type="button" class="vp-del-btn" data-vp-del="${escapeHtml(p.id)}">删除</button>
+            <button type="button" class="vp-del-icon" data-vp-del="${escapeHtml(p.id)}" title="删除声纹" aria-label="删除">×</button>
           </div>`;
         }).join("");
         el.querySelectorAll("button[data-vp-del]").forEach(btn => {
@@ -3491,6 +3524,31 @@ function bindControls(){
   if ($("btn-vp-close")) bindOne("btn-vp-close", "click", closeVpPanel, "关闭声纹库");
   if ($("btn-vp-enroll-me")) bindOne("btn-vp-enroll-me", "click", enrollMe, "录制我的声纹");
   if ($("btn-vp-enroll-other")) bindOne("btn-vp-enroll-other", "click", enrollOther, "录制他人声纹");
+  document.querySelectorAll(".vp-seg-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const m = btn.dataset.vpMode || "me";
+      document.querySelectorAll(".vp-seg-btn").forEach(b => {
+        const on = b.dataset.vpMode === m;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      if ($("vp-mode-me")) $("vp-mode-me").hidden = m !== "me";
+      if ($("vp-mode-other")) $("vp-mode-other").hidden = m !== "other";
+      if (m === "other" && $("vp-other-name")) $("vp-other-name").focus();
+    });
+  });
+  document.querySelectorAll(".vp-ltab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.vpTab || "saved";
+      document.querySelectorAll(".vp-ltab").forEach(b => {
+        const on = b.dataset.vpTab === t;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      if ($("vp-list")) $("vp-list").hidden = t !== "saved";
+      if ($("vp-recent-list")) $("vp-recent-list").hidden = t !== "recent";
+    });
+  });
   loadVoiceprints();
   bindOne("mic-select", "change", () => switchMic($("mic-select").value), "切换麦克风");
   if ($("capture-system-check")){

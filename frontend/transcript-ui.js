@@ -463,7 +463,7 @@
         (t.pending ? " pending" : "") + (isFresh ? " msg-enter" : "");
       let acts = "";
       if (known && !t.pending){
-        const canRemember = /^spk_\d+$/i.test(String(t.speaker || ""));
+        const canRemember = /^(?:spk|rmt)_\d+$/i.test(String(t.speaker || ""));
         acts = '<div class="cm-acts">'
           + '<button type="button" data-act="role" data-val="me" title="这是我说的">我</button>'
           + '<button type="button" data-act="role" data-val="client" title="这是客户说的">客户</button>'
