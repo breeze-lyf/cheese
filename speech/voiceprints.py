@@ -25,9 +25,18 @@ VP_ROOT = DATA_DIR / "voiceprints"
 USERS_DIR = VP_ROOT / "users"
 TEAM_FILE = VP_ROOT / "team_colleagues.json"
 
-MATCH_THRESHOLD = float(os.environ.get("VP_MATCH_THRESHOLD", "0.54"))
-MATCH_MARGIN = float(os.environ.get("VP_MATCH_MARGIN", "0.05"))
-EMA_MIN_SCORE = float(os.environ.get("VP_EMA_MIN_SCORE", "0.66"))
+# Tuned for ERes2NetV2 192-dim in real meeting rooms:
+# - Higher threshold (0.64, and 0.72 for short <1.8s clips) prevents false snaps
+#   to another person in the same room/mic.
+# - Strict EMA (score >= 0.78, lr 0.04, anchor drift guard >= 0.80) prevents a
+#   profile from ever drifting into a "room-average black hole" centroid.
+MATCH_THRESHOLD = float(os.environ.get("VP_MATCH_THRESHOLD", "0.64"))
+SHORT_MATCH_THRESHOLD = float(os.environ.get("VP_SHORT_MATCH_THRESHOLD", "0.72"))
+MATCH_MARGIN = float(os.environ.get("VP_MATCH_MARGIN", "0.08"))
+EMA_MIN_SCORE = float(os.environ.get("VP_EMA_MIN_SCORE", "0.78"))
+EMA_ALPHA = float(os.environ.get("VP_EMA_ALPHA", "0.04"))
+EMA_MAX_SAMPLES = int(os.environ.get("VP_EMA_MAX_SAMPLES", "20"))
+EMA_ANCHOR_MIN_SIM = float(os.environ.get("VP_EMA_ANCHOR_MIN_SIM", "0.80"))
 
 _lock = threading.Lock()
 
@@ -137,13 +146,19 @@ def load_for_session(owner: str | None, *, model_tag: str) -> list[dict]:
     return loaded
 
 
-def match_profile(profiles: list[dict], emb: np.ndarray) -> tuple[dict | None, float]:
-    """Cosine match with margin check to avoid confusing similar voices."""
+def match_profile(
+    profiles: list[dict],
+    emb: np.ndarray,
+    *,
+    duration_s: float = 3.0,
+) -> tuple[dict | None, float]:
+    """Cosine match with duration-aware threshold and margin check."""
     if not profiles:
         return None, 0.0
     vec = _normalize(emb)
     if vec is None:
         return None, 0.0
+    eff_thresh = SHORT_MATCH_THRESHOLD if duration_s < 1.8 else MATCH_THRESHOLD
     scored = []
     for p in profiles:
         if p["vec"].shape != vec.shape:
@@ -154,9 +169,9 @@ def match_profile(profiles: list[dict], emb: np.ndarray) -> tuple[dict | None, f
     scored.sort(key=lambda x: x[0], reverse=True)
     best_score, best_p = scored[0]
     second_score = scored[1][0] if len(scored) > 1 else -1.0
-    if best_score < MATCH_THRESHOLD:
+    if best_score < eff_thresh:
         return None, best_score
-    if len(scored) > 1 and (best_score - second_score) < MATCH_MARGIN and best_score < 0.68:
+    if len(scored) > 1 and (best_score - second_score) < MATCH_MARGIN and best_score < 0.78:
         return None, best_score
     return best_p, float(best_score)
 
@@ -222,7 +237,7 @@ def upsert_profile(
 
 
 def ema_adapt(owner: str | None, profile: dict, emb: np.ndarray) -> None:
-    """Gentle online EMA centroid adaptation on high-confidence matches."""
+    """Slow, anchor-guarded EMA centroid adaptation to prevent black-hole drift."""
     if not owner or not profile:
         return
     vec = _normalize(emb)
@@ -234,12 +249,20 @@ def ema_adapt(owner: str | None, profile: dict, emb: np.ndarray) -> None:
         items = _read_list(target_file)
         for p in items:
             if p.get("id") == pid and p.get("model") == profile.get("model"):
+                cur_samples = int(p.get("samples") or 1)
+                if cur_samples >= EMA_MAX_SAMPLES:
+                    break
                 old_vec = _normalize(p.get("embedding") or [])
                 if old_vec is not None and old_vec.shape == vec.shape:
-                    fused = _normalize(old_vec * 0.88 + vec * 0.12)
+                    anchor_vec = _normalize(p.get("anchor_embedding") or p.get("embedding") or [])
+                    if "anchor_embedding" not in p:
+                        p["anchor_embedding"] = p.get("embedding")
+                    fused = _normalize(old_vec * (1.0 - EMA_ALPHA) + vec * EMA_ALPHA)
                     if fused is not None:
+                        if anchor_vec is not None and float(np.dot(fused, anchor_vec)) < EMA_ANCHOR_MIN_SIM:
+                            break
                         p["embedding"] = [round(float(x), 6) for x in fused.tolist()]
-                        p["samples"] = min(100, int(p.get("samples") or 1) + 1)
+                        p["samples"] = cur_samples + 1
                         p["updated_at"] = time.time()
                         profile["vec"] = fused
                         _write_list(target_file, items)

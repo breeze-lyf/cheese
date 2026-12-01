@@ -628,16 +628,16 @@ class StreamSession:
             if emb is not None:
                 # 1. Persistent voiceprint library wins on ALL tracks (mic & system)
                 # so multi-person local rooms and shared accounts always rely on voiceprint.
-                matched_vp, vp_score = voiceprints.match_profile(self._vp_profiles, emb)
+                matched_vp, vp_score = voiceprints.match_profile(self._vp_profiles, emb, duration_s=dur)
                 if matched_vp is not None:
                     speaker_id = "spk_me" if matched_vp["id"] == "vp_me" else matched_vp["id"]
                     speaker_name = matched_vp["name"]
                     speaker_role = matched_vp["role"]
                     score = vp_score
-                    # Online EMA adaptation on clean high-confidence utterances
-                    if vp_score >= voiceprints.EMA_MIN_SCORE and dur >= 2.2:
+                    # Strict anchor-guarded EMA adaptation only on clean long utterances (>= 3.0s)
+                    if vp_score >= voiceprints.EMA_MIN_SCORE and dur >= 3.0:
                         voiceprints.ema_adapt(self.owner, matched_vp, emb)
-                elif self.me_embedding is not None and cosine(emb, self.me_embedding) >= ME_MATCH_THRESHOLD:
+                elif self.me_embedding is not None and cosine(emb, self.me_embedding) >= max(ME_MATCH_THRESHOLD, voiceprints.MATCH_THRESHOLD):
                     speaker_id, speaker_name, speaker_role, score = "spk_me", "我", "me", cosine(emb, self.me_embedding)
                 else:
                     speaker_id, score, reattrs = self.cluster.assign(
